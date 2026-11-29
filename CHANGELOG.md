@@ -4,9 +4,9 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
-## Unreleased
+## v0.9.0 (2026-11-29)
 
-Minor release with a **breaking change of default**: the settings follow MorphoBricks-Spec
+Minor release (#116) with a **breaking change of default**: the settings follow MorphoBricks-Spec
 ADR 0011 (plan N73, contract §4.1, §8.3), and the scope words are those every brick shares,
 `biological_repeat | fov | plane | patch`, default `biological_repeat`. Released first, because
 CellPatcher and preprocessing build on the new scope words. Fitted numbers are unchanged for the
@@ -25,7 +25,7 @@ same scope: `tools/dump_outputs.py` gives byte-identical output to v0.8.0 once `
 - `defaults.toml` (package data): every setting with its default, unit and help, the one source
   of the defaults, held equal to `NormalizationSettings` by a test.
 - `_brick_settings.py` and `_brick_settings.PIN`: the Spec's settings module, vendored byte for
-  byte from MorphoBricks-Spec `c8276c0` and pinned by its git blob ID
+  byte from MorphoBricks-Spec `ce7c0c7` and pinned by its git blob ID
   (`tests/test_brick_settings_pin.py`). Standard library only: still NumPy as the one
   required dependency.
 - `NormalizationSettings.to_settings()`: the ADR 0011 mapping of existing settings, every key

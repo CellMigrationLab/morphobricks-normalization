@@ -108,7 +108,7 @@ def read_defaults(source: str | os.PathLike | Mapping) -> dict[str, dict[str, En
             if not isinstance(entry.get("help"), str) or not entry["help"].strip():
                 raise SettingsError(f"{where} needs a non-empty help")
             if not isinstance(entry.get("unit"), str):
-                raise SettingsError(f"{where} needs a unit (a string; \"\" when none applies)")
+                raise SettingsError(f'{where} needs a unit (a string; "" when none applies)')
             out[section][key] = Entry(
                 entry.get("default"), entry["unit"], entry["help"], "default" in entry
             )

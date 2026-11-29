@@ -71,7 +71,7 @@ gives the same parameters, through the same `request_parameters`.
 
 ## Status
 
-Pre-alpha; the latest release is v0.8.0. The library offers:
+Pre-alpha; the latest release is v0.9.0. The library offers:
 
 - supported pixel types, bin counts and per-plane histograms (`dtypes`, `histogram`), with a robust range and a range check;
 - plane records, `plane_histograms.csv` reading and writing and pooling of group statistics (`records`, `csv_io`, `pooling`): schema version 5 since v0.5.0, with channels named by canonical channel ID (ADR 0003; version 4 tables are refused, see the CHANGELOG migration notes);
@@ -112,7 +112,7 @@ for key, rows in groups.items():
 ## Installation
 
 ```bash
-pip install "git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.8.0"
+pip install "git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.9.0"
 ```
 
 For development, from a clone:

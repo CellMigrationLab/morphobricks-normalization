@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "morphobricks-normalization"
-version = "0.8.0"
+version = "0.9.0"
 description = "MorphoBricks normalization brick: per-plane statistics, their file formats, and normalization methods for microscopy images."
 readme = "README.md"
 license = "MIT"
@@ -46,8 +46,7 @@ line-length = 100
 target-version = "py311"
 src = ["src", "tests", "tools"]
 # The vendored Spec files are byte-exact copies (tests/spec_fixtures/README.md), and so is the
-# ADR 0011 settings module (pinned by tests/test_brick_settings_pin.py; never reformatted).
-extend-exclude = ["tests/spec_fixtures", "src/morphobricks_normalization/_brick_settings.py"]
+extend-exclude = ["tests/spec_fixtures"]
 
 [tool.ruff.lint]
 select = [

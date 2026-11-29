@@ -6,7 +6,7 @@ Read it, and the documents below, before changing anything.
 
 | File | What it fixes |
 |---|---|
-| `docs/plan.md` | Goals, methods, scopes, milestones, the owner's decisions N1–N70 (§12) and what is still to be measured (§13) |
+| `docs/plan.md` | Goals, methods, scopes, milestones, the owner's decisions N1–N73 (§12) and what is still to be measured (§13) |
 | `docs/contract.md` | Rules other bricks rely on: methods and formulas, interface, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
 | `CHANGELOG.md` | Release notes and migration notes |
 | `docs/archive/` | Historical record: the two done follow-ups for the calling bricks |
@@ -55,7 +55,17 @@ src/morphobricks_normalization/
                     WeightedHistogram: histograms added with a weight each (Milestone 2);
                     linear_percentile: NumPy's linear interpolation (Milestone 3)
   normalization.py  NormalizationParameters (offset, scale) and the four linear methods
-  settings.py       NormalizationSettings, check_settings, MethodNotAllowedError
+  settings.py       NormalizationSettings (to_settings; to_dict/from_dict deprecated until
+                    v0.10.0), check_settings, MethodNotAllowedError, DEFAULT_PERCENTILE, and
+                    the ADR 0011 functions default_settings, load_settings, update_settings,
+                    save_settings, request_parameters (N73)
+  defaults.toml     package data: every setting with its default, unit and help (ADR 0011),
+                    held equal to NormalizationSettings by tests/test_settings_files.py
+  _brick_settings.py  the Spec's ADR 0011 settings module, vendored byte for byte with
+                    _brick_settings.PIN (tests/test_brick_settings_pin.py); never edit it:
+                    re-vendor with the Spec's tools/vendor_settings.py. Excluded from Ruff
+  scope_words.py    the shared scope words biological_repeat | fov | plane | patch, default
+                    biological_repeat; canonical_scope reads the old `image` as `fov` (N73)
   scopes.py         group_key, group_name, scope_groups: groups at each scope, repeat groups
   rgb.py            StarDist's percentile normalization: rgb_percentile, apply_rgb
                     (CSBDeep's float32 arithmetic), check_rgb
@@ -149,7 +159,7 @@ range check.
 ## 3. How we work
 
 1. **Read first:** the plan, the contract and the modules you touch.
-2. **Ask before deciding.** Decisions N1–N70 are final (those marked withdrawn in plan §12 no longer apply); do not re-open them. A choice the
+2. **Ask before deciding.** Decisions N1–N73 are final (those marked withdrawn in plan §12 no longer apply); do not re-open them. A choice the
    plan and the contract leave open, and any change of product behaviour or file format,
    is the owner's: ask with 2–4 options, the recommended one first.
 3. **Outputs stay bit-identical** unless a change says otherwise. `tests/test_fit_goldens.py` keeps the fitted

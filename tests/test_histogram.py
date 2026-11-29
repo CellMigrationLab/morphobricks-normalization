@@ -387,7 +387,7 @@ def test_adjacent_64_bit_integers_sharing_a_float_are_not_exact():
     pooled = PooledHistogram([hist])
     assert pooled.counts.tolist() == [3] and pooled.max_representative_error == 1.0
     record = PlaneRecord("a.tif", "c", "r", "t", [hist], position_id="a", channels=["DNA"])
-    settings = NormalizationSettings(method="minmax", scope="image")
+    settings = NormalizationSettings(method="minmax", scope="fov")
     with pytest.raises(ValueError, match="zero"):  # 2**53 + 1 - 2**53 rounds to 0 in float64
         fit([record], settings, group="a.tif")
     plane = np.array([[2**53 - 2, 2**53 + 1]], dtype=np.uint64)

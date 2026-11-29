@@ -14,6 +14,8 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 
+from .scope_words import canonical_scope
+
 
 def check_offset_scale(offset: float, scale: float, where: str) -> None:
     """Refuse an offset that is not finite, or a scale that is not finite and above zero.
@@ -52,7 +54,8 @@ def check_scope(scope: str, expected: str, scopes: Iterable[str]) -> str:
     Parameters
     ----------
     scope
-        The row's ``normalization_scope``.
+        The row's ``normalization_scope``; the old word ``image`` is read as ``fov``, with a
+        :class:`DeprecationWarning`.
     expected
         The scope of the settings the row is read with.
     scopes
@@ -61,7 +64,7 @@ def check_scope(scope: str, expected: str, scopes: Iterable[str]) -> str:
     Returns
     -------
     str
-        ``scope``.
+        ``scope``, as its current word.
 
     Raises
     ------
@@ -69,6 +72,7 @@ def check_scope(scope: str, expected: str, scopes: Iterable[str]) -> str:
         For a scope that does not exist, or that differs from ``expected``.
     """
     scopes = tuple(scopes)
+    scope = canonical_scope(scope, "Column normalization_scope of the parameters", stacklevel=4)
     if scope not in scopes:
         raise ValueError(
             f"Column normalization_scope is {scope!r}, which is not a scope; the scopes are "

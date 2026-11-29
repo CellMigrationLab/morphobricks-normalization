@@ -119,7 +119,7 @@ def test_both_weights_differ_when_conditions_have_unequal_pixel_counts(method):
 
 
 @pytest.mark.parametrize("method", FLUORESCENCE_METHODS)
-@pytest.mark.parametrize("scope", ["image", "patch"])
+@pytest.mark.parametrize("scope", ["fov", "patch"])
 def test_both_weights_agree_at_the_image_and_patch_scopes(method, scope):
     planes, all_records = cached_design(seed=33, n_times=2)
     path = planes[0][1]
@@ -132,7 +132,7 @@ def test_both_weights_agree_at_the_image_and_patch_scopes(method, scope):
         stack, by_pixels, channel_axis=0, channels=ids
     )
     records = [r for r in all_records if r.source_relative_path == path]
-    if scope == "image":
+    if scope == "fov":
         assert fit(records, by_conditions) == fit(records, by_pixels)
 
 

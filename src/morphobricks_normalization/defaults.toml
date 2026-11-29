@@ -1,0 +1,45 @@
+# The normalization brick's settings and their defaults (MorphoBricks-Spec ADR 0011).
+# The one source of the defaults of NormalizationSettings: tests/test_brick_settings.py keeps
+# every value equal to the dataclass's field defaults. Load, modify and save settings with
+# morphobricks_normalization.settings (load_settings, update_settings, save_settings).
+settings_version = 1
+
+[common.image_type]
+default = "fluorescence"
+unit = ""
+help = "Image type: fluorescence (each channel normalized separately) or rgb (R, G and B together, StarDist's percentile method)."
+
+[common.method]
+default = "percentile"
+unit = ""
+help = "Method: minmax, percentile, zscore or robust_zscore; percentile only for rgb images."
+
+[common.percentile]
+default = [1.0, 99.8]
+unit = "%"
+help = "Low and high percentiles of the percentile method, 0 <= low < high <= 100."
+
+[common.consistency]
+default = 1.482602218505602
+unit = "1"
+help = "Factor the robust z-score applies to the MAD (1.4826...: the standard deviation of normal data)."
+
+[common.scope]
+default = "biological_repeat"
+unit = ""
+help = "Which pixels one set of parameters is fitted from: biological_repeat (one repeat across all conditions), fov (all Z and T planes of one image), plane (one Z and T of one image) or patch. The old word image is read as fov."
+
+[common.pooling]
+default = "pixels"
+unit = ""
+help = "At the biological_repeat scope, how much each condition weighs: pixels (each pixel once) or conditions (each condition equally)."
+
+[common.per_time_point]
+default = false
+unit = ""
+help = "Whether each time point is a group of its own (false: time points pooled)."
+
+[common.partial_channels]
+default = "refuse"
+unit = ""
+help = "A channel only some planes of a group have: refuse, or planes_with_channel (fitted from the planes that have it, the others reported)."

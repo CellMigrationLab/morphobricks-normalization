@@ -19,9 +19,15 @@ from morphobricks_normalization import (
 from morphobricks_normalization.normalization import NORMAL_CONSISTENCY
 from morphobricks_normalization.settings import FLUORESCENCE_METHODS, POOLING_WEIGHTS, SCOPES
 
+# to_dict and from_dict are deprecated (v0.9.0) but still tested until v0.10.0 removes them.
+pytestmark = pytest.mark.filterwarnings(
+    r"ignore:NormalizationSettings\.(to|from)_dict\(\) is deprecated:DeprecationWarning"
+)
+
 SCOPE_MESSAGE = (
     "Scope '{}' does not exist. Choose 'biological_repeat' (one biological repeat across all "
-    "conditions), 'image' or 'patch'."
+    "conditions), 'fov' (all Z and T planes of one image), 'plane' (one Z and T of one image) "
+    "or 'patch'."
 )
 RGB_MESSAGE = (
     "RGB images are normalized with StarDist's percentile method only, which scales the three "
@@ -29,8 +35,8 @@ RGB_MESSAGE = (
 )
 NO_FILE_MESSAGE = (
     "The biological-repeat scope needs the preprocessing brick's plane_histograms.csv, which "
-    "was not given. Run the preprocessing brick on this experiment, or use the image or patch "
-    "scope."
+    "was not given. Run the preprocessing brick on this experiment, or use the fov, plane or "
+    "patch scope."
 )
 
 
@@ -57,7 +63,8 @@ def test_defaults_are_those_of_the_contract():
         "image_type": "fluorescence",
         "method": "percentile",
         "percentile": [1.0, 99.8],
-        "scope": "image",
+        "scope": "biological_repeat",  # "image" before v0.9.0 (ADR 0011)
+        "pooling": "pixels",
         "per_time_point": False,
     }
     assert settings.consistency == NORMAL_CONSISTENCY == 1.482602218505602
@@ -80,7 +87,7 @@ def test_keys_that_do_not_apply_are_omitted_and_their_options_reset():
     assert zscore == NormalizationSettings(method="zscore")
     robust = NormalizationSettings(method="robust_zscore", consistency=2)
     assert robust.to_dict()["consistency"] == 2.0 and "percentile" not in robust.to_dict()
-    image = NormalizationSettings(pooling="conditions")
+    image = NormalizationSettings(scope="fov", pooling="conditions")
     assert "pooling" not in image.to_dict() and image.pooling == "pixels"
     repeat = NormalizationSettings(scope="biological_repeat", pooling="conditions")
     assert repeat.to_dict()["pooling"] == "conditions"
@@ -132,12 +139,12 @@ def test_invalid_values_are_refused(kwargs, message):
 
 
 def test_from_dict_refuses_unknown_keys_and_ignores_the_version():
-    with pytest.raises(ValueError, match="Unknown normalization setting.*: purpose"):
+    with pytest.raises(ValueError, match="common.purpose is not a setting"):
         NormalizationSettings.from_dict({"purpose": "segmentation"})
-    assert NormalizationSettings.from_dict({"library_version": "0.0.1"}) == (
-        NormalizationSettings()
-    )
-    assert NormalizationSettings.from_dict({}) == NormalizationSettings()
+    # A mapping to_dict wrote keeps its meaning: a missing scope is the old default, fov.
+    old_default = NormalizationSettings(scope="fov")
+    assert NormalizationSettings.from_dict({"library_version": "0.0.1"}) == old_default
+    assert NormalizationSettings.from_dict({}) == old_default
 
 
 @pytest.mark.parametrize("method", ["minmax", "zscore", "robust_zscore"])
@@ -154,7 +161,8 @@ def test_rgb_allows_only_the_percentile_method(method):
     with pytest.raises(MethodNotAllowedError) as error:
         check_settings(settings, statistics_file=True)
     assert str(error.value) == RGB_MESSAGE
-    assert check_settings(NormalizationSettings(image_type="rgb"), statistics_file=True) == []
+    rgb = NormalizationSettings(image_type="rgb", scope="fov")
+    assert check_settings(rgb, statistics_file=True) == []
 
 
 def test_biological_repeat_scope_needs_the_statistics_file():
@@ -168,9 +176,9 @@ def test_biological_repeat_scope_needs_the_statistics_file():
     assert "differences between conditions within a repeat are kept" in issues[0].message
 
 
-@pytest.mark.parametrize("scope", ["image", "patch"])
+@pytest.mark.parametrize("scope", ["fov", "plane", "patch"])
 @pytest.mark.parametrize("statistics_file", [False, True])
-def test_image_and_patch_scopes_work_with_or_without_the_file(scope, statistics_file):
+def test_fov_plane_and_patch_scopes_work_with_or_without_the_file(scope, statistics_file):
     settings = NormalizationSettings(scope=scope)
     assert check_settings(settings, statistics_file=statistics_file) == []
 

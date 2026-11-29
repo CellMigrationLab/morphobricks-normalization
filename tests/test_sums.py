@@ -60,7 +60,7 @@ def _numbers() -> dict[str, str]:
         "weighted mean": weighted.mean,
         "weighted std": weighted.std,
     }
-    for scope in ("image", "biological_repeat"):
+    for scope in ("fov", "biological_repeat"):
         parameters = fit(_records(), NormalizationSettings(method="zscore", scope=scope))
         numbers[f"fit {scope}"] = repr(parameters.to_columns())
     return {k: v.hex() if isinstance(v, float) else v for k, v in numbers.items()}
@@ -135,7 +135,7 @@ def test_huge_planes_are_refused_by_name_not_by_fsum() -> None:
     for plane in (np.array([[big, -big], [big, -big]]), np.array([[big, big * 0.9], [1.0, 2.0]])):
         with np.errstate(over="ignore", invalid="ignore"):
             try:
-                fit(plane, NormalizationSettings(method="zscore"), channels=["DNA"])
+                fit(plane, NormalizationSettings(method="zscore", scope="fov"), channels=["DNA"])
             except ValueError as error:
                 assert "z-score normalization cannot be used" in str(error)
             else:

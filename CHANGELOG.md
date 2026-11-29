@@ -4,6 +4,78 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
+## Unreleased
+
+Minor release with a **breaking change of default**: the settings follow MorphoBricks-Spec
+ADR 0011 (plan N73, contract §4.1, §8.3), and the scope words are those every brick shares,
+`biological_repeat | fov | plane | patch`, default `biological_repeat`. Released first, because
+CellPatcher and preprocessing build on the new scope words. Fitted numbers are unchanged for the
+same scope: `tools/dump_outputs.py` gives byte-identical output to v0.8.0 once `image` is read
+`fov` in the written `normalization_scope` and in one warning message.
+
+### Added
+
+- `morphobricks_normalization.settings` exposes the five ADR 0011 functions every brick shares:
+  `default_settings()`, `load_settings(path_or_mapping=None)`, `update_settings(settings,
+  changes)`, `save_settings(settings, path)` and `request_parameters(settings, section=None)`.
+  A settings file is TOML (JSON by its `.json` suffix), `settings_version = 1` with one
+  `[common]` section; it may keep only what it changes. Every value is checked by
+  `NormalizationSettings` when settings are loaded, updated or saved, and an unknown section
+  or key is refused, naming it.
+- `defaults.toml` (package data): every setting with its default, unit and help, the one source
+  of the defaults, held equal to `NormalizationSettings` by a test.
+- `_brick_settings.py` and `_brick_settings.PIN`: the Spec's settings module, vendored byte for
+  byte from MorphoBricks-Spec `c8276c0` and pinned by its git blob ID
+  (`tests/test_brick_settings_pin.py`). Standard library only: still NumPy as the one
+  required dependency.
+- `NormalizationSettings.to_settings()`: the ADR 0011 mapping of existing settings, every key
+  written.
+- Scope `plane`: one Z and one T of one image, grouped by `plane_id` (group text
+  `<source_relative_path>::z=<z>,t=<t>`), from `plane_histograms.csv` rows or a plane's own
+  pixels; `per_time_point` is reset to false at this scope.
+- `scope_words` module: `SCOPES`, `DEFAULT_SCOPE`, `LEGACY_SCOPES` and `canonical_scope`.
+
+### Changed
+
+- Scope `image` is renamed `fov` (one field of view: all Z and T planes of one image). The word
+  `image` is read as `fov` forever, with a `DeprecationWarning`, wherever a scope is read:
+  `NormalizationSettings(scope=...)`, `load_settings`, `update_settings`, `Parameters(...)` and
+  the `normalization_scope` column read by `Parameters.from_columns`. It is never written:
+  `to_columns`, `to_settings` and `save_settings` write `fov`.
+- Messages that named the image scope now name the fov scope: the unknown-scope error, the
+  biological-repeat-without-statistics error (contract §9.1) and the `no_intensity_spread`
+  warning (contract §7.2).
+
+### Deprecated
+
+- `NormalizationSettings.to_dict()` and `NormalizationSettings.from_dict()` warn and will be
+  **removed in v0.10.0**. Use `to_settings()` with `save_settings()`, and
+  `NormalizationSettings(**request_parameters(load_settings(data)))`. Old files stay readable:
+  `load_settings` reads the flat mapping `to_dict()` wrote (with a `DeprecationWarning`),
+  dropping `library_version`; a missing `scope` there means `fov`, the default when it was
+  written.
+
+### Breaking
+
+- **The default scope is now `biological_repeat`** (it was `image`). Code that relied on the
+  default gets other parameters: pooled over the biological repeat across conditions instead of
+  per image, and `fit` on a pixel array, or `check_settings(..., statistics_file=False)`, now
+  raises `MethodNotAllowedError` because that scope needs `plane_histograms.csv`.
+
+#### Migration
+
+- For the behaviour of v0.8.0 and earlier, pass the scope explicitly:
+  `NormalizationSettings(scope="fov")` (or `scope = "fov"` under `[common]` in a settings
+  file). Settings that already name a scope are unaffected.
+- Replace `scope="image"` with `scope="fov"`. Rows and settings written with `image` keep
+  working; the `DeprecationWarning` names what to change.
+- Replace `settings.to_dict()` with `save_settings(settings.to_settings(), path)`, and
+  `NormalizationSettings.from_dict(data)` with
+  `NormalizationSettings(**request_parameters(load_settings(data)))`.
+- Calling bricks that compare a stored `normalization_scope` with a scope word should accept
+  `image` as `fov` (MorphoFeature's `normalization_scope` check accepts both during the
+  transition, ADR 0011).
+
 ## v0.8.0 (2026-11-23)
 
 Minor release (#111, #113, #114, #115): a new module `time_series` for the brightness of a time

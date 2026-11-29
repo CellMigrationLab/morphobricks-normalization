@@ -22,6 +22,7 @@ few units in the last place; every other method is compared exactly.
 
 import functools
 import json
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +39,7 @@ from morphobricks_normalization import (
     scope_groups,
     write_plane_histograms,
 )
+from morphobricks_normalization.settings import load_settings, request_parameters
 from simulation import channel_ids
 
 DATA = Path(__file__).parent / "data"
@@ -93,6 +95,16 @@ def folder(tmp_path_factory):
     return str(tmp_path_factory.mktemp("golden"))
 
 
+def stored_settings(data):
+    """The settings of a golden entry, stored by to_dict() of v0.8.0 (scope "image" among them).
+
+    The file is left as written: old settings stay readable (ADR 0011) and fit the same numbers.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        return NormalizationSettings(**request_parameters(load_settings(data)))
+
+
 @pytest.mark.parametrize("name", DATASETS)
 def test_fitted_parameters_equal_the_golden_numbers_at_every_scope(name, folder):
     records = table_records(name, folder)
@@ -100,7 +112,7 @@ def test_fitted_parameters_equal_the_golden_numbers_at_every_scope(name, folder)
     groups_by_settings = {}
     checked = 0
     for entry in fits:
-        settings = NormalizationSettings.from_dict(entry["settings"])
+        settings = stored_settings(entry["settings"])
         group = entry["group"]
         if settings.scope == "patch":
             stack = np.stack([p for _, path, c, t, p in planes(name) if path == group and t == 0])

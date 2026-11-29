@@ -262,7 +262,7 @@ def test_v04_swapped_order_gives_the_same_results_per_id_as_the_unswapped_layout
     _, a = table(tmp_path, swapped, records(swapped), "a.csv")
     _, b = table(tmp_path, straight, records(straight), "b.csv")
     for method in METHODS:
-        for scope in ("biological_repeat", "image"):
+        for scope in ("biological_repeat", "fov"):
             settings = NormalizationSettings(method=method, scope=scope)
             ga, _ = scope_groups(a.records, settings)
             gb, _ = scope_groups(b.records, settings)

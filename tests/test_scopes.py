@@ -15,7 +15,7 @@ from morphobricks_normalization import (
 from simulation import cached_design, make_design_records, simulate_design
 
 REPEAT = NormalizationSettings(scope="biological_repeat")
-IMAGE = NormalizationSettings(scope="image")
+IMAGE = NormalizationSettings(scope="fov")
 
 
 def record(condition, repeat, technical=SINGLE, image="img.tif", t=0):
@@ -147,7 +147,7 @@ def test_single_repeats_group_together_or_with_the_repeat_they_are_paired_with()
 def test_image_scope_and_time_points():
     plane = record("control", "r1", image="a.tif", t=3)
     assert group_key(plane, IMAGE) == ("control/r1/single/a.tif",)
-    per_t = NormalizationSettings(scope="image", per_time_point=True)
+    per_t = NormalizationSettings(scope="fov", per_time_point=True)
     assert group_key(plane, per_t) == ("control/r1/single/a.tif", 3)
     assert group_name(group_key(plane, per_t)) == "control/r1/single/a.tif::t=3"
     assert group_name(group_key(plane, IMAGE)) == "control/r1/single/a.tif"
@@ -158,7 +158,7 @@ def test_image_scope_and_time_points():
 
 def test_per_time_point_groups_split_every_scope_by_time():
     _, records = cached_design(seed=4, n_channels=1, n_times=3)
-    for scope in ("biological_repeat", "image"):
+    for scope in ("biological_repeat", "fov"):
         settings = NormalizationSettings(scope=scope, per_time_point=True)
         groups, _ = scope_groups(records, settings)
         pooled, _ = scope_groups(records, NormalizationSettings(scope=scope))
@@ -229,5 +229,5 @@ def test_per_time_point_completeness_controls():
     pairing |= {("control", "r2"): "B", ("treated", "r2"): "B"}
     assert missing_items(staggered, REPEAT_PER_T, pairing) == ["A::t=1", "B::t=1"]
     # The image scope has no repeat check, with or without time points.
-    per_t_image = NormalizationSettings(scope="image", per_time_point=True)
+    per_t_image = NormalizationSettings(scope="fov", per_time_point=True)
     assert missing_items(staggered, per_t_image) == []

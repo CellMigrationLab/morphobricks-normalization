@@ -21,7 +21,7 @@ from morphobricks_normalization import (
 BAD_NUMBERS = [math.nan, math.inf, -math.inf]
 
 
-def parameters(offset=(0.0,), scale=(1.0,), channels=None, scope="image", group=None):
+def parameters(offset=(0.0,), scale=(1.0,), channels=None, scope="fov", group=None):
     if channels is None:
         channels = tuple(f"ch{c}" for c in range(len(offset)))
     return Parameters("z-score", scope, group, True, offset, scale, channels=channels)
@@ -58,7 +58,9 @@ def test_small_scales_and_non_finite_pixels_are_kept():
 def test_accepted_parameters_round_trip_through_their_columns():
     original = parameters(offset=(1.5, -2.0), scale=(1e-300, 7.0), channels=("DNA", "PAX_488"))
     assert (
-        Parameters.from_columns(original.to_columns(), NormalizationSettings(method="zscore"))
+        Parameters.from_columns(
+            original.to_columns(), NormalizationSettings(method="zscore", scope="fov")
+        )
         == original
     )
 
@@ -99,15 +101,15 @@ def test_from_columns_refuses_an_unknown_scope(scope):
         Parameters.from_columns(columns, NormalizationSettings(method="zscore"))
 
 
-@pytest.mark.parametrize("scope", ["image", "patch", "biological_repeat"])
+@pytest.mark.parametrize("scope", ["fov", "plane", "patch", "biological_repeat"])
 def test_from_columns_keeps_a_known_scope(scope):
     columns = parameters(scope=scope).to_columns()
     read = Parameters.from_columns(columns, NormalizationSettings(method="zscore", scope=scope))
     assert read.scope == scope
 
 
-@pytest.mark.parametrize("row", ["image", "patch", "biological_repeat"])
-@pytest.mark.parametrize("wanted", ["image", "patch", "biological_repeat"])
+@pytest.mark.parametrize("row", ["fov", "plane", "patch", "biological_repeat"])
+@pytest.mark.parametrize("wanted", ["fov", "plane", "patch", "biological_repeat"])
 def test_from_columns_refuses_a_row_of_another_scope(row, wanted):
     columns = parameters(scope=row).to_columns()
     settings = NormalizationSettings(method="zscore", scope=wanted)

@@ -119,7 +119,7 @@ def test_tail_mean_and_std_write_0_0(tmp_path):
 
 def test_parameter_columns_write_0_0():
     pixels = np.array([[-0.0, 1.0], [-0.0, 2.0]], dtype=np.float32)
-    settings = NormalizationSettings(method="minmax", scope="image")
+    settings = NormalizationSettings(method="minmax", scope="fov")
     parameters = fit(pixels, settings, channels=["DNA"])
     assert math.copysign(1.0, parameters.offset[0]) == -1.0  # fitted value unchanged
     columns = parameters.to_columns()
@@ -237,6 +237,13 @@ def test_numpy_non_zero_limits_write_readable_text(tmp_path):
     assert written[np.float64] == written[np.float32] == ["0.25", "1.5", "0.25", "1.5"]
 
 
+# NormalizationSettings.to_dict and from_dict are deprecated (v0.9.0) until v0.10.0 removes them.
+DEPRECATED_DICT = pytest.mark.filterwarnings(
+    r"ignore:NormalizationSettings\.(to|from)_dict\(\) is deprecated:DeprecationWarning"
+)
+
+
+@DEPRECATED_DICT
 @pytest.mark.parametrize("zero", [-0.0, np.float64(-0.0), np.float32(-0.0)])
 def test_settings_dictionaries_write_0_0(zero):
     # Review of #110: the run-configuration dictionaries are written as JSON by the caller.
@@ -255,8 +262,13 @@ def test_settings_dictionaries_write_0_0(zero):
         assert type(value) is float and math.copysign(1.0, value) == 1.0
         assert "-0.0" not in json.dumps(data)
         assert type(settings).from_dict(data) == settings
+    # Its replacement, to_settings(), writes 0.0 too.
+    settings = NormalizationSettings(method="percentile", percentile=(zero, 99.8))
+    (low, _) = settings.to_settings()["common"]["percentile"]
+    assert type(low) is float and math.copysign(1.0, low) == 1.0
 
 
+@DEPRECATED_DICT
 def test_settings_dictionaries_keep_non_zero_values():
     assert NormalizationSettings(method="percentile", percentile=(1.0, 99.8)).to_dict()[
         "percentile"

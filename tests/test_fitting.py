@@ -1,3 +1,4 @@
+import dataclasses
 import math
 import re
 
@@ -37,8 +38,7 @@ METHOD_SETTINGS = [
 
 
 def with_scope(settings, **changes):
-    data = settings.to_dict() | changes
-    return NormalizationSettings.from_dict(data)
+    return dataclasses.replace(settings, **changes)
 
 
 def direct(pixels, settings):
@@ -79,7 +79,7 @@ def group_pixels(planes, members):
 
 
 @pytest.mark.parametrize("settings", METHOD_SETTINGS, ids=lambda s: s.method_name)
-@pytest.mark.parametrize("scope", ["biological_repeat", "image"])
+@pytest.mark.parametrize("scope", ["biological_repeat", "fov"])
 def test_every_method_matches_its_formula_at_every_file_scope(settings, scope):
     settings = with_scope(settings, scope=scope)
     planes, records = cached_design(seed=10, n_times=2)
@@ -111,7 +111,7 @@ def test_numbers_are_those_of_the_existing_methods(settings):
 
 @pytest.mark.parametrize("method", FLUORESCENCE_METHODS)
 def test_image_scope_from_pixels_equals_image_scope_from_the_file(method):
-    settings = NormalizationSettings(method=method, scope="image")
+    settings = NormalizationSettings(method=method, scope="fov")
     planes, records = cached_design(seed=12, n_channels=3, n_times=2)
     groups, _ = scope_groups(records, settings)
     for (path,), members in list(groups.items())[:2]:
@@ -161,7 +161,7 @@ def test_per_time_point_groups_fit_each_time_point():
 
 def test_apply_matches_the_formula_per_channel():
     parameters = Parameters(
-        "z-score", "image", "a.tif", True, (10.0, -3.5), (2.0, 0.25), ("ACTIN", "DNA")
+        "z-score", "fov", "a.tif", True, (10.0, -3.5), (2.0, 0.25), ("ACTIN", "DNA")
     )
     rng = np.random.default_rng(15)
     pixels = rng.normal(0, 50, size=(2, 5, 6))
@@ -195,7 +195,7 @@ def test_apply_with_one_channel_equals_the_existing_apply():
 
 
 def test_apply_refuses_a_wrong_channel_axis():
-    parameters = Parameters("min-max", "image", None, True, (0.0, 1.0), (1.0, 2.0), ("A", "B"))
+    parameters = Parameters("min-max", "fov", None, True, (0.0, 1.0), (1.0, 2.0), ("A", "B"))
     with pytest.raises(ValueError, match="give channels"):
         parameters.apply(np.zeros((2, 4)))
     with pytest.raises(ValueError, match="give channels"):
@@ -262,9 +262,7 @@ def test_columns_of_a_fit_round_trip_exactly():
 
 def test_a_single_channel_patch_fills_only_its_own_channel():
     ids = ("ACTIN", "DNA", "PAX_488")
-    parameters = Parameters(
-        "z-score", "image", "a.tif", True, (1.0, 2.0, 3.0), (4.0, 5.0, 6.0), ids
-    )
+    parameters = Parameters("z-score", "fov", "a.tif", True, (1.0, 2.0, 3.0), (4.0, 5.0, 6.0), ids)
     second = parameters.select(["DNA"])
     assert (second.channels, second.offset, second.scale) == (("DNA",), (2.0,), (5.0,))
     np.testing.assert_array_equal(second.apply(np.array([2.0, 7.0])), [0.0, 1.0])
@@ -275,7 +273,7 @@ def test_a_single_channel_patch_fills_only_its_own_channel():
         parameters.select([1])
     # A table of single-channel patches of every channel: each row has the columns
     # of every channel, blank except for its own (as a CSV or pandas reader gives them).
-    settings = NormalizationSettings(method="zscore")
+    settings = NormalizationSettings(method="zscore", scope="fov")
     header = list(parameters.to_columns())
     for c in ids:
         written = parameters.select([c]).to_columns()
@@ -288,7 +286,7 @@ def test_a_single_channel_patch_fills_only_its_own_channel():
 def test_from_columns_reads_numbers_and_booleans_as_a_table_reader_gives_them():
     row = {
         "normalization_method": "z-score",
-        "normalization_scope": "image",
+        "normalization_scope": "fov",
         "normalization_group": float("nan"),  # blank cell read by pandas
         "normalization_exact": True,
         "normalization_parameters_version": np.int64(2),
@@ -299,10 +297,13 @@ def test_from_columns_reads_numbers_and_booleans_as_a_table_reader_gives_them():
         "image_file": "a.tif",
         "Normalization_Offset_Extra_": "ignored",  # not a channel ID: ignored
     }
-    parameters = Parameters.from_columns(row, NormalizationSettings(method="zscore"))
-    assert parameters == Parameters("z-score", "image", None, True, (12.5,), (0.1,), ("DNA",))
+    parameters = Parameters.from_columns(row, NormalizationSettings(method="zscore", scope="fov"))
+    assert parameters == Parameters("z-score", "fov", None, True, (12.5,), (0.1,), ("DNA",))
     row["normalization_parameters_version"] = 2.0  # a column with blanks, read by pandas
-    assert Parameters.from_columns(row, NormalizationSettings(method="zscore")) == parameters
+    assert (
+        Parameters.from_columns(row, NormalizationSettings(method="zscore", scope="fov"))
+        == parameters
+    )
 
 
 @pytest.mark.parametrize("version", [None, "", "1", 1, 3.0, True, "2.0"])
@@ -310,7 +311,7 @@ def test_from_columns_refuses_parameter_columns_of_another_version(version):
     # Open question 4 of PR #90: the version-4 column Normalization_Offset_C0 is also a valid
     # channel-ID column (C0), so the columns carry their own version and an old row is refused.
     settings = NormalizationSettings(method="minmax")
-    row = Parameters("min-max", "image", "a", True, (1.0,), (2.0,), ("C0",)).to_columns()
+    row = Parameters("min-max", "fov", "a", True, (1.0,), (2.0,), ("C0",)).to_columns()
     assert row["normalization_parameters_version"] == "2"
     if version is None:
         del row["normalization_parameters_version"]
@@ -347,7 +348,7 @@ def test_from_columns_refuses_parameter_columns_of_another_version(version):
 )
 def test_from_columns_names_the_column_it_cannot_read(change, message):
     parameters = Parameters(
-        "percentile 1-99.8", "image", "a", True, (1.0, 3.0), (2.0, 4.0), ("A", "B")
+        "percentile 1-99.8", "fov", "a", True, (1.0, 3.0), (2.0, 4.0), ("A", "B")
     )
     columns = parameters.to_columns()
     for name, value in change.items():
@@ -356,18 +357,18 @@ def test_from_columns_names_the_column_it_cannot_read(change, message):
         else:
             columns[name] = value
     with pytest.raises(ValueError, match=message):
-        Parameters.from_columns(columns, NormalizationSettings())
+        Parameters.from_columns(columns, NormalizationSettings(scope="fov"))
 
 
 def test_parameters_refuse_channels_that_do_not_match_the_values():
     with pytest.raises(ValueError, match="one channel ID per offset"):
-        Parameters("min-max", "image", None, True, (0.0, 1.0), (1.0, 1.0), channels=("A",))
+        Parameters("min-max", "fov", None, True, (0.0, 1.0), (1.0, 1.0), channels=("A",))
     with pytest.raises(ValueError, match="sorted order"):
-        Parameters("min-max", "image", None, True, (0.0, 1.0), (1.0, 1.0), channels=("B", "A"))
+        Parameters("min-max", "fov", None, True, (0.0, 1.0), (1.0, 1.0), channels=("B", "A"))
     with pytest.raises(ValueError, match="never by its position"):
-        Parameters("min-max", "image", None, True, (0.0, 1.0), (1.0, 1.0), channels=(0, 1))
+        Parameters("min-max", "fov", None, True, (0.0, 1.0), (1.0, 1.0), channels=(0, 1))
     with pytest.raises(TypeError, match="channels"):
-        Parameters("min-max", "image", None, True, (0.0,), (1.0,))
+        Parameters("min-max", "fov", None, True, (0.0,), (1.0,))
 
 
 def test_approximate_parameters_are_reported():
@@ -489,12 +490,12 @@ def test_parameters_from_records_and_existing_parameters_apply_identically():
 def test_from_columns_refuses_rows_of_other_percentiles_with_a_colliding_short_name(image_type):
     # Issue #35: 1.000001 and 1.000002 both printed as "1" with six significant
     # digits, so a row fitted with one was read back with the other's settings.
-    written = NormalizationSettings(image_type=image_type, percentile=(1.000001, 99.8))
-    reading = NormalizationSettings(image_type=image_type, percentile=(1.000002, 99.8))
+    written = NormalizationSettings(image_type=image_type, percentile=(1.000001, 99.8), scope="fov")
+    reading = NormalizationSettings(image_type=image_type, percentile=(1.000002, 99.8), scope="fov")
     channels = 3 if image_type == "rgb" else 1
     parameters = Parameters(
         written.method_name,
-        "image",
+        "fov",
         "a",
         True,
         (1.0,) * channels,
@@ -516,7 +517,7 @@ def test_a_single_text_is_never_split_into_channel_ids():
     pixels = np.arange(36, dtype=np.uint16).reshape(3, 12)
     with pytest.raises(ValueError, match="expected a list of channel IDs"):
         fit(pixels, NormalizationSettings(scope="patch"), channel_axis=0, channels="DNA")
-    parameters = Parameters("min-max", "image", None, True, (0.0,), (1.0,), ("DNA",))
+    parameters = Parameters("min-max", "fov", None, True, (0.0,), (1.0,), ("DNA",))
     with pytest.raises(ValueError, match="expected a list of channel IDs"):
         parameters.select("DNA")
     with pytest.raises(ValueError, match="expected a list of channel IDs"):

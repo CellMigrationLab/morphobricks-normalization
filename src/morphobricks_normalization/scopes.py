@@ -3,8 +3,13 @@
 ``biological_repeat``
     One repeat group: one biological repeat in every condition, all technical
     repeats. Key ``(repeat group label,)``.
-``image``
-    All Z and T planes of one image. Key ``(source_relative_path,)``.
+``fov``
+    One field of view: all Z and T planes of one image. Key ``(source_relative_path,)``.
+    Called ``image`` before v0.9.0 (that word is read as ``fov``).
+``plane``
+    One plane: one Z and one T of one image, a single row. Key ``(plane_id,)``, so the
+    group is named ``<source_relative_path>::z=<z>,t=<t>``; ``per_time_point`` does not
+    apply (a plane is one time point already).
 ``patch``
     The patch's own pixels, not rows of the file; the calling brick names the
     group ``<source_relative_path>::<patch id>``.
@@ -51,7 +56,8 @@ def group_key(
     -------
     tuple
         ``(label,)`` or, with ``per_time_point``, ``(label, t)``; ``label`` is
-        the repeat group label or the image's ``source_relative_path``.
+        the repeat group label, the image's ``source_relative_path`` (fov) or the
+        row's ``plane_id`` (plane).
 
     Raises
     ------
@@ -69,6 +75,8 @@ def group_key(
         )
     if settings.scope == "biological_repeat":
         label = _repeat_group(record, repeat_groups)
+    elif settings.scope == "plane":
+        label = record.plane_id
     else:
         label = record.source_relative_path
     return (label, record.t) if settings.per_time_point else (label,)

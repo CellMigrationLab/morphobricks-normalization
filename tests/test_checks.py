@@ -210,7 +210,7 @@ def test_constant_images_have_no_spread():
     ]
     assert issues[0].message == (
         f"Image {path('control', 'rep1', 0)}, channel C0: its 1st and 99.8th percentiles are "
-        "both 7, so this channel has no intensity spread and cannot be normalized at the image "
+        "both 7, so this channel has no intensity spread and cannot be normalized at the fov "
         "scope with a percentile method."
     )
 

@@ -35,7 +35,8 @@ DTYPES = {"uint8": {"dtype": np.uint8}, "uint16": {"dtype": np.uint16, "top": 40
 
 
 def rgb(**changes):
-    return NormalizationSettings(image_type="rgb", **changes)
+    # The FOV scope, the default before v0.9.0 (biological_repeat since: ADR 0011).
+    return NormalizationSettings(image_type="rgb", **{"scope": "fov", **changes})
 
 
 def direct(pixels, low=1.0, high=99.8):
@@ -213,7 +214,7 @@ def test_columns_hold_the_shared_value_and_round_trip_exactly():
 
 def test_from_columns_refuses_incomplete_or_different_rgb_values():
     parameters = Parameters(
-        "rgb percentile 1-99.8", "image", "g", True, (2.0,) * 3, (5.0,) * 3, RGB_SORTED
+        "rgb percentile 1-99.8", "fov", "g", True, (2.0,) * 3, (5.0,) * 3, RGB_SORTED
     )
     columns = parameters.to_columns()
     with pytest.raises(ValueError, match="Normalization_Offset_B, Normalization_Scale_B"):
@@ -391,13 +392,13 @@ def test_rgb_images_with_one_pixel_type_and_several_times_are_pooled(kind):
 @pytest.mark.parametrize("subset", [["B"], ["R", "G"], ["G", "B"], ["R", "B"]])
 def test_rgb_parameters_refuse_a_channel_subset(subset):
     """Issue #50: a subset could not be read back by from_columns."""
-    p = Parameters("rgb percentile 1-99.8", "image", "g", True, (1.0,) * 3, (4.0,) * 3, RGB_SORTED)
+    p = Parameters("rgb percentile 1-99.8", "fov", "g", True, (1.0,) * 3, (4.0,) * 3, RGB_SORTED)
     with pytest.raises(ValueError, match="three colour channels together"):
         p.select(subset)
 
 
 def test_rgb_parameters_select_all_channels_unchanged_and_fluorescence_subsets_work():
-    p = Parameters("rgb percentile 1-99.8", "image", "g", True, (1.0,) * 3, (4.0,) * 3, RGB_SORTED)
+    p = Parameters("rgb percentile 1-99.8", "fov", "g", True, (1.0,) * 3, (4.0,) * 3, RGB_SORTED)
     assert p.select(["B", "G", "R"]) == p
     settings = rgb()
     assert Parameters.from_columns(p.select(["R", "G", "B"]).to_columns(), settings) == p
@@ -411,7 +412,7 @@ def test_rgb_parameters_select_all_channels_unchanged_and_fluorescence_subsets_w
     with pytest.raises(ValueError, match="channels R, G and B of an RGB imaging unit"):
         p.apply(pixels, channel_axis=0, channels=["B", "G", "R"])
     fluorescence = Parameters(
-        "percentile 1-99.8", "image", "g", True, (1.0, 2.0, 3.0), (4.0,) * 3, ("A", "B", "C")
+        "percentile 1-99.8", "fov", "g", True, (1.0, 2.0, 3.0), (4.0,) * 3, ("A", "B", "C")
     )
     assert fluorescence.select(["C"]).channels == ("C",)
 

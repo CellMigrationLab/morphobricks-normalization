@@ -98,8 +98,11 @@ weight is 1 (N49).
 | Scope | Pixels pooled | Removes differences between |
 |---|---|---|
 | `biological_repeat` | Every image of the repeat group: one biological repeat in every condition, technical repeats merged | Biological repeats; keeps the differences between conditions within a repeat |
-| `image` (default) | All Z and T planes of one image | Images |
+| `fov` | One field of view: all Z and T planes of one image (`image` before v0.9.0) | Images |
+| `plane` | One Z and one T of one image | Planes |
 | `patch` | The patch's own pixels | Everything outside the patch |
+
+`biological_repeat` is the default since v0.9.0 (N73; `image` was the default before).
 
 There is no experiment, condition or technical-repeat scope (N29), no batch scope and no
 per-stain scope (N12). Parameters are per channel for `fluorescence` and shared by R, G and B
@@ -133,7 +136,7 @@ Both options are kept so they can be compared later (N32):
 | `pixels` (default) | In proportion to its valid pixels: histograms are added, as today |
 | `conditions` | Equally: each condition's pooled counts are scaled to the same total before adding |
 
-Minimum and maximum do not depend on the weights. At the `image` and `patch` scopes there is
+Minimum and maximum do not depend on the weights. At the `fov`, `plane` and `patch` scopes there is
 one condition, so both options give the same result.
 
 ## 5. Image types
@@ -155,7 +158,7 @@ saturated pixels, and whether the channel has any spread. It returns warnings (N
 | Image intensity outlier | The other images of the same condition and biological repeat | Median or 99.8th percentile more than 3 robust deviations (MAD × 1.4826) away |
 | Biological repeat shifted | The other biological repeats of the same condition | Median of the repeat's image medians more than 3 robust deviations of the other repeats' images away (at least 5 images in the other repeats) |
 | Saturated image | — | More than 1 % of the pixels at the type's maximum (integer images) |
-| No intensity spread | — | 1st and 99.8th percentiles equal: the image cannot be normalized at the image scope |
+| No intensity spread | — | 1st and 99.8th percentiles equal: the image cannot be normalized at the fov scope |
 
 Comparisons stay within one condition, so a treatment effect is never reported as a shift.
 Limits are settings; a group with fewer than 5 images is not tested for outliers (provisional).
@@ -210,8 +213,8 @@ calling brick.
 | Column | Meaning |
 |---|---|
 | `normalization_method` | Written name, e.g. `percentile 1-99.8`, `robust z-score`, `rgb percentile 1-99.8` |
-| `normalization_scope` | `biological_repeat`, `image` or `patch` |
-| `normalization_group` | Repeat group label, `source_relative_path`, or `<source_relative_path>::<patch id>` |
+| `normalization_scope` | `biological_repeat`, `fov`, `plane` or `patch` (`image` read as `fov`, N73) |
+| `normalization_group` | Repeat group label, `source_relative_path`, `plane_id`, or `<source_relative_path>::<patch id>` |
 | `normalization_exact` | Whether every pooled histogram was exact |
 | `Normalization_Offset_C<i>`, `Normalization_Scale_C<i>` | One pair per channel (N41); for `rgb` the shared value in C0, C1 and C2 |
 
@@ -370,7 +373,8 @@ Made with the project owner, October 2026. N1–N28 are kept as the record; thos
 
 Added with the project owner on 26 October 2026:
 
-23. **N29** Three scopes: `biological_repeat`, `image` and `patch`. The image and patch scopes
+23. **N29** Three scopes: `biological_repeat`, `image` and `patch` (amended by N73: four
+    scopes, `image` renamed `fov`). The image and patch scopes
     work as before. The condition, technical-repeat and planned experiment scopes are
     removed; CellPatcher removes its condition and technical-repeat scopes straight away,
     without a deprecation period.
@@ -620,6 +624,25 @@ binary masks", accepted; decisions BM3, BM7, BM8 and BM10, step 1 of its impleme
     methods that assume constant brightness across time; nothing else in the library calls
     them, and no file format, column or existing output changes. The formulas are the
     profiler's, unchanged, so its results stay bit-identical.
+
+Added with the project owner on 29 November 2026 (MorphoBricks-Spec ADR 0011, "one way to read,
+edit, save and pass settings", accepted; owner decisions 2, 4, 6, 7 and 10 of that ADR):
+
+67. **N73** Settings follow ADR 0011. The settings and their defaults, units and help are
+    declared once, in the package data `defaults.toml` (`settings_version = 1`, one `[common]`
+    section), held equal to `NormalizationSettings` by a test. `morphobricks_normalization.settings`
+    exposes `default_settings`, `load_settings`, `update_settings`, `save_settings` and
+    `request_parameters`, built on the module vendored byte for byte from the Spec
+    (`_brick_settings.py`, pinned by `_brick_settings.PIN`). The scope words are those every
+    brick shares, `biological_repeat | fov | plane | patch`, **default `biological_repeat`**
+    (it was `image`): `fov` is the old `image` (all Z and T planes of one image), `plane` is new
+    (one Z and T of one image, group `plane_id`, `per_time_point` reset). `image` is read as
+    `fov` forever, with a `DeprecationWarning`, and never written. `to_dict` and `from_dict`
+    of `NormalizationSettings` are deprecated and removed in v0.10.0; what they wrote stays
+    readable by `load_settings`, with its old meaning (a missing scope is `fov`). The stain
+    presets registry is data, not settings, and is unchanged. Released first, as a minor
+    version, because CellPatcher and preprocessing build on the new scope words (contract
+    §4.1, §8.3).
 
 Implementation choices of S3.2 where the Spec leaves the detail open (open questions 1-7 of
 pull request #90), each taken on the side the Spec states or the safer one, and listed in that

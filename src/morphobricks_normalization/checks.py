@@ -369,7 +369,7 @@ def _no_spread(summaries: list[ImageSummary]) -> list[Issue]:
             message = (
                 f"Image {summary.source_relative_path}, channel {channel}: its {low} and {high} "
                 f"percentiles are both {_text(p_low)}, so this channel has no intensity spread "
-                "and cannot be normalized at the image scope with a percentile method."
+                "and cannot be normalized at the fov scope with a percentile method."
             )
             issues.append(
                 Issue(

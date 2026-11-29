@@ -26,9 +26,48 @@ equalisation or histogram matching against a reference time point (contract §3.
 
 | Scope | Parameters from |
 |---|---|
-| Biological repeat | One biological repeat across all conditions, technical repeats merged |
-| Image (default) | All Z and T planes of one image |
-| Patch | The patch's own pixels |
+| `biological_repeat` (default) | One biological repeat across all conditions, technical repeats merged |
+| `fov` | One field of view: all Z and T planes of one image (called `image` before v0.9.0) |
+| `plane` | One Z and one T of one image |
+| `patch` | The patch's own pixels |
+
+These are the scope words every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011). The old
+word `image` is still read, as `fov`, with a `DeprecationWarning`, and is never written.
+
+## Settings
+
+The settings, their defaults, units and help are declared once, in the package's
+`defaults.toml` (MorphoBricks-Spec ADR 0011). Load them, modify them, then run, with the same
+functions every MorphoBricks brick exposes:
+
+```python
+from morphobricks_normalization import NormalizationSettings
+from morphobricks_normalization.settings import (
+    load_settings,
+    request_parameters,
+    save_settings,
+    update_settings,
+)
+
+settings = load_settings()  # the defaults; or a .toml/.json file
+settings = update_settings(settings, {"common": {"method": "zscore", "scope": "fov"}})
+save_settings(settings, "normalization_settings.toml")  # the whole settings, next to results
+run = NormalizationSettings(**request_parameters(settings))
+```
+
+A settings file may keep only what it changes; an unknown key is refused, naming it:
+
+```toml
+settings_version = 1
+
+[common]
+scope = "fov"
+```
+
+`NormalizationSettings.to_settings()` gives the mapping of existing settings for
+`save_settings`. `to_dict()` and `from_dict()` are deprecated and will be removed in v0.10.0;
+what `to_dict()` wrote stays readable by `load_settings`. Through MorphoFeature the same file
+gives the same parameters, through the same `request_parameters`.
 
 ## Status
 
@@ -61,7 +100,7 @@ Example:
 from morphobricks_normalization import NormalizationSettings, check_settings, fit, scope_groups
 from morphobricks_normalization import group_name, read_plane_histograms
 
-settings = NormalizationSettings(scope="biological_repeat", pooling="pixels")
+settings = NormalizationSettings(pooling="pixels")  # scope biological_repeat, the default
 warnings = check_settings(settings, statistics_file=True)
 records = read_plane_histograms("plane_histograms.csv")
 groups, group_warnings = scope_groups(records, settings, repeat_groups=None)
@@ -87,7 +126,7 @@ python -m pytest
 
 | Document | Content |
 |---|---|
-| [docs/plan.md](docs/plan.md) | Goals, milestones and the owner's decisions N1–N60 |
+| [docs/plan.md](docs/plan.md) | Goals, milestones and the owner's decisions N1–N73 |
 | [docs/contract.md](docs/contract.md) | Rules other bricks rely on: methods, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes and migration notes |
 | [AGENTS.md](AGENTS.md) | Rules for anyone changing this repository |

@@ -99,7 +99,7 @@ def fit(
     ----------
     statistics
         The ``plane_histograms.csv`` rows of one group (each row an XYC plane), or a
-        pixel array of one image or patch (image and patch scopes only). Rows may
+        pixel array of one image, plane or patch (fov, plane and patch scopes only). Rows may
         have different channels (ADR 0003): a channel is pooled by its canonical channel
         ID, never by its position in the image. A channel only some rows have is refused
         unless ``settings.partial_channels`` is ``"planes_with_channel"``; for RGB the R,

@@ -250,5 +250,5 @@ def test_tails_whose_squares_overflow_float64_give_the_exact_std(tmp_path):
     expected = exact_std(pooled.bin_values, pooled.bin_counts, pooled.tails)
     assert pooled.std == pytest.approx(expected, rel=1e-12, abs=0)
     assert pooled.std == pytest.approx(np.std(plane / 1e150) * 1e150, rel=1e-6)
-    parameters = fit([back], NormalizationSettings(method="zscore", scope="image"), group="a")
+    parameters = fit([back], NormalizationSettings(method="zscore", scope="fov"), group="a")
     assert parameters.scale[0] == pooled.std

@@ -1,0 +1,5 @@
+# The vendored ADR 0011 module: do not edit; regenerate with MorphoBricks-Spec tools/vendor_settings.py.
+repository = "https://github.com/CellMigrationLab/MorphoBricks-Spec"
+commit = "c8276c0ddcb7f7a07b5922b598f69c3574c9cba5"
+source = "tools/brick_settings.py"
+blob = "8b6acacbc41ef96c0acb742f0eadf3895798b65d"

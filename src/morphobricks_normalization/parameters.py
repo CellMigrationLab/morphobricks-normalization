@@ -27,6 +27,7 @@ from .float_text import float_text
 from .issues import Issue
 from .parameter_checks import check_offset_scale, check_scope
 from .rgb import RGB_CHANNELS, apply_rgb, check_rgb_channels, check_rgb_selection
+from .scope_words import canonical_scope
 from .settings import SCOPES, NormalizationSettings
 
 # Version of the parameter columns (contract §8.1). Version 1, the C-index columns of
@@ -67,7 +68,9 @@ class Parameters:
     method
         Written method name, e.g. ``"percentile 1-99.8"`` (contract §3.1).
     scope
-        ``"biological_repeat"``, ``"image"`` or ``"patch"``.
+        ``"biological_repeat"``, ``"fov"``, ``"plane"`` or ``"patch"``; the old word
+        ``"image"`` is kept as ``"fov"`` (with a :class:`DeprecationWarning`), so it is
+        never written to the columns.
     group
         The ``normalization_group`` text (contract §4.1), or None when the
         calling brick has not named the group.
@@ -96,6 +99,9 @@ class Parameters:
     issues: tuple[Issue, ...] = field(default=(), compare=False, repr=False)
 
     def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "scope", canonical_scope(self.scope, "The parameters", stacklevel=4)
+        )
         object.__setattr__(self, "offset", tuple(float(value) for value in self.offset))
         object.__setattr__(self, "scale", tuple(float(value) for value in self.scale))
         if not self.offset or len(self.offset) != len(self.scale):

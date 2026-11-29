@@ -381,7 +381,7 @@ their version column, §8.1).
 
 | Object | Holds | Stored as |
 |---|---|---|
-| `NormalizationSettings` | Image type, method and its options, scope, pooling weight, per-time-point option, what to do with a channel only some planes of a group have (`partial_channels`) (§8.3) | Run configuration of the calling brick, once per run |
+| `NormalizationSettings` | Image type, method and its options, scope, pooling weight, per-time-point option, what to do with a channel only some planes of a group have (`partial_channels`) (§8.3) | An ADR 0011 settings file, once per run (§8.3) |
 | Source statistics | Pooled plane histograms of a group (§1.2), or pixel arrays from which the library computes the same statistics | Not stored by the library |
 | `RepeatGroups` | Mapping from `(condition, biological_repeat)` to the repeat group's label (§4.2), built by the calling brick from `experiment_design.csv` | Not stored by the library |
 | `Parameters` | Offset and scale per channel of one group, with the canonical channel IDs they belong to (`channels`, N46 as amended by HV2) (§8) | Per-row columns (N21, N23) |
@@ -399,7 +399,10 @@ normalized = parameters.apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"])
 patch_parameters = parameters.select(["DNA"])            # one channel of the image (§8.1)
 columns = parameters.to_columns()                        # dict[str, str]
 parameters = Parameters.from_columns(columns, settings)
-settings.to_dict(); NormalizationSettings.from_dict(...)
+settings = load_settings(path_or_mapping)                # §8.3; None: the defaults
+settings = update_settings(settings, {"common": {"scope": "fov"}})
+save_settings(settings, path)                            # whole, TOML (JSON by suffix)
+run = NormalizationSettings(**request_parameters(settings))
 summaries = image_summaries(records, percentile=(1.0, 99.8))  # §7.1
 row = summaries[0].to_row()                              # dict of the §7.1 columns
 issues = intensity_checks(summaries, settings=None)      # §7.2, IntensityCheckSettings
@@ -414,9 +417,10 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | `fit` | One entry point for every method; dispatches on `settings.image_type` and `settings.method`. Statistics are pooled histograms per channel, or pixels; with `pooling="conditions"` the histograms carry their condition (§4.3). Channels are pooled by ID; a channel only some rows of the group have raises `ChannelScopeIncompleteError` unless `settings.partial_channels` is `"planes_with_channel"` (§1.5). Never reads files and never walks folders. |
 | `apply` | Returns a new float32 array; the input is never modified. `channel_axis` gives the channel axis of `pixels` and `channels` the ID of each entry along it (each entry gets its own ID's parameters; for `rgb` it defaults to `R`, `G`, `B`); both may be left out for one channel. No clipping (N19). Non-finite pixels stay non-finite. Computed in float64 for fluorescence (§3.2) and with CSBDeep's float32 arithmetic for `rgb` (§3.3). |
 | `select` | The parameters of some of the image's channels by ID, e.g. of a single-channel patch; `channels` keeps their IDs (N46). For `rgb` only all of `R`, `G` and `B` can be selected (§5: the three channels stay together); a subset is refused. |
-| `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so image-scope parameters are never read as biological-repeat or patch ones. |
+| `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so FOV-scope parameters are never read as biological-repeat, plane or patch ones. A row whose `normalization_scope` is the old word `image` is read as `fov` with a `DeprecationWarning` (§4.1). |
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
-| `to_dict` / `from_dict` | JSON-compatible dictionaries (§8.3) that round-trip exactly. |
+| `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
+| `to_dict` / `from_dict` | **Deprecated** in v0.9.0, removed in v0.10.0: the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote stays readable by `load_settings` (§8.3). |
 | `image_summaries`, `intensity_checks` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
@@ -908,8 +912,16 @@ method, and no file format or column changes.
 | `scope` | Pooled pixels | Group key | `normalization_group` |
 |---|---|---|---|
 | `biological_repeat` | Every plane of the repeat group: one biological repeat in every condition, all technical repeats | `(repeat group label,)` | `<repeat group label>` |
-| `image` (default) | All Z and T planes of one image | `source_relative_path` | `<source_relative_path>` |
+| `fov` | One field of view: all Z and T planes of one image | `source_relative_path` | `<source_relative_path>` |
+| `plane` | One plane: one Z and one T of one image (one row of `plane_histograms.csv`, or a plane's own pixels) | `plane_id` | `<source_relative_path>::z=<z>,t=<t>` |
 | `patch` | The patch's own pixels | calling brick's patch identifier | `<source_relative_path>::<patch id>` |
+
+The scope words are those every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011, owner
+decision of 29 November 2026; plan N73): `biological_repeat | fov | plane | patch`, default
+`biological_repeat`. `fov` was called `image` before v0.9.0, when `image` was the default. The
+word `image` is read as `fov` forever, wherever a scope is read (`NormalizationSettings`,
+`load_settings`, `Parameters`, `from_columns`), with a `DeprecationWarning`, and is never written.
+At the `plane` scope `per_time_point` is reset to `false`: a plane is one time point already.
 
 - There is no experiment, condition or technical-repeat scope (N29). `PlaneRecord.group_key`
   and `group_records` keep their existing behaviour (§1.1); the scopes above use the new
@@ -942,7 +954,7 @@ method, and no file format or column changes.
 | `pixels` (default) | The group's histograms are added: each pixel counts once (§1.2.3) |
 | `conditions` | Each condition's histograms in the group are added, then scaled by `1 / n_condition` (its valid pixel count), so every condition has total weight 1; percentiles, mean, standard deviation, median and MAD use these weights (percentile: smallest representative whose cumulative weight reaches `q/100` of the total; for `rgb`, the weighted linear rule of §3.3) |
 
-Minimum and maximum do not depend on the weights. At the `image` and `patch` scopes, and in a
+Minimum and maximum do not depend on the weights. At the `fov`, `plane` and `patch` scopes, and in a
 group with a single condition, both options give identical parameters. `normalization_exact`
 keeps its meaning (§1.2.4): weights do not make a histogram inexact.
 
@@ -956,10 +968,10 @@ keeps its meaning (§1.2.4): weights do not make a histogram inexact.
 
 | Statistics given to the library | Scopes |
 |---|---|
-| `plane_histograms.csv` | All three |
-| None (pixels only) | `image` and `patch`, computed from the image's or patch's own pixels |
+| `plane_histograms.csv` | All four |
+| None (pixels only) | `fov`, `plane` and `patch`, computed from the image's, plane's or patch's own pixels |
 
-Image-scope parameters from pixels equal those from the file whenever the histograms are
+FOV- and plane-scope parameters from pixels equal those from the file whenever the histograms are
 exact. Which scopes a calling brick offers without the file is the calling brick's choice
 (CellPatcher keeps its current behaviour, N29).
 
@@ -1144,7 +1156,7 @@ values compared with, around their median (`numpy.median`).
 | `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**) |
 | `repeat_intensity_shift` | In one condition and channel, the median of a biological repeat's image `median` values is more than `outlier_limit` robust deviations of the other repeats' image medians away from their median | `outlier_limit` 3.0; needs at least two biological repeats in the condition, and at least `min_images` images in the other repeats together (N53) |
 | `saturated_image` | `saturated_fraction` above `saturation_limit` in a channel | `saturation_limit` 0.01 |
-| `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the image scope with a percentile method | — |
+| `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
 
 A zero robust deviation (identical values) skips the comparison rather than firing. With two
 biological repeats, each is compared with the other, so a shift may be reported for both.
@@ -1169,7 +1181,7 @@ written (N23); the settings are written once in the calling brick's run configur
 | Column | Type | Meaning |
 |---|---|---|
 | `normalization_method` | text | Written name (§3.1) |
-| `normalization_scope` | text | `biological_repeat`, `image` or `patch` |
+| `normalization_scope` | text | `biological_repeat`, `fov`, `plane` or `patch`; the old word `image` is read as `fov`, never written (§4.1) |
 | `normalization_group` | text | §4.1 group text |
 | `normalization_exact` | `true`/`false` | `true` exactly when every pooled histogram has `max_representative_error == 0` (§1.2.4), at every scope |
 | `normalization_parameters_version` | integer | `2`: the version of these columns. Version 1, the `Normalization_Offset_C<i>` columns of normalization 0.4 and earlier, had no such column; `from_columns` refuses a row without it or of another version and asks to fit again (no conversion, ADR 0002 AR10). Read as text or as the number a table reader gives (`2`, `2.0`). |
@@ -1195,22 +1207,45 @@ selects a channel; one rule for every table was chosen over an RGB exception.
 
 ### 8.3 Run level
 
-The calling brick stores `NormalizationSettings.to_dict()` once per run:
+The calling brick stores the run's settings once per run, as an ADR 0011 settings file
+(MorphoBricks-Spec ADR 0011; plan N73): `save_settings(settings, path)` writes the whole
+effective settings, TOML (JSON by a `.json` suffix), `settings_version = 1` and one `[common]`
+section holding every key below. The keys, their defaults, units and help are declared once, in
+the package data `defaults.toml`; a test keeps them equal to `NormalizationSettings`.
+`DEFAULT_PERCENTILE = (1.0, 99.8)` is declared in `settings.py`; other bricks keep copies held
+equal by their own tests.
+
+```toml
+settings_version = 1
+
+[common]
+image_type = "fluorescence"
+method = "percentile"
+percentile = [1.0, 99.8]
+consistency = 1.482602218505602
+scope = "biological_repeat"
+pooling = "pixels"
+per_time_point = false
+partial_channels = "refuse"
+```
 
 | Key | Default |
 |---|---|
-| `library_version` | Version of `morphobricks-normalization` |
 | `image_type` | `fluorescence` |
 | `method` | `percentile` |
 | `percentile` | `[1.0, 99.8]` |
 | `consistency` | 1.482602218505602 (`robust_zscore` only) |
-| `scope` | `image` |
+| `scope` | `biological_repeat` (`image` before v0.9.0; the word `image` is read as `fov`) |
 | `pooling` | `pixels` (`biological_repeat` only) |
-| `per_time_point` | `false` |
+| `per_time_point` | `false` (reset at the `plane` scope) |
 | `partial_channels` | `refuse`: a fit of a group in which only some planes have a channel is refused (`ChannelScopeIncompleteError`, the Spec's `A_SCOPE_INCOMPLETE`). `planes_with_channel`: the user selects, for each such channel, the planes that have it; written only when chosen, so the choice is recorded with the run. Fluorescence only (reset for `rgb`). |
 
-Keys that do not apply to the method or scope are omitted, and so is `partial_channels` at its
-default. With `biological_repeat`, the
+A key that does not apply to the method or scope is written at its default (it is reset to its
+default by `NormalizationSettings`, so settings that normalize the same way compare equal).
+`load_settings` also reads the flat dictionary `to_dict()` wrote in v0.8.0 and earlier
+(`library_version` and the keys above, those that do not apply omitted), with a
+`DeprecationWarning`: `library_version` is dropped and a missing `scope` is `fov`, the default
+when it was written, so an old run configuration keeps its meaning. With `biological_repeat`, the
 calling brick also records which `experiment_design.csv` it used (name and SHA-256), and the
 statistics file's name, `schema_version` and SHA-256. Raw patches are normalized on load from
 the row's columns alone.
@@ -1229,8 +1264,8 @@ Raised as exceptions before any pixel is normalized; the calling brick blocks th
 | Situation | Exception | Message |
 |---|---|---|
 | A method other than `percentile` with `rgb` | `MethodNotAllowedError` | "RGB images are normalized with StarDist's percentile method only, which scales the three colour channels together. Use method 'percentile'." |
-| An unknown scope, including the removed `condition`, `technical_repeat` and `experiment` | `ValueError` | "Scope '{scope}' does not exist. Choose 'biological_repeat' (one biological repeat across all conditions), 'image' or 'patch'." |
-| `biological_repeat` without the statistics file | `MethodNotAllowedError` | "The biological-repeat scope needs the preprocessing brick's plane_histograms.csv, which was not given. Run the preprocessing brick on this experiment, or use the image or patch scope." |
+| An unknown scope, including the removed `condition`, `technical_repeat` and `experiment` | `ValueError` | "Scope '{scope}' does not exist. Choose 'biological_repeat' (one biological repeat across all conditions), 'fov' (all Z and T planes of one image), 'plane' (one Z and T of one image) or 'patch'." |
+| `biological_repeat` without the statistics file | `MethodNotAllowedError` | "The biological-repeat scope needs the preprocessing brick's plane_histograms.csv, which was not given. Run the preprocessing brick on this experiment, or use the fov, plane or patch scope." |
 | `rgb` rows or arrays whose channels are not `R`, `G`, `B` in this order | `ValueError` | Names the plane or array and the IDs found, and asks to declare the unit `rgb` or choose `fluorescence` |
 | `rgb` without exactly three channels, or with a pixel type other than an 8- or 16-bit integer (float, 32- or 64-bit integer) | `ValueError` | "RGB normalization needs images with exactly three 8- or 16-bit colour channels, but these images have {n} channels of type {dtype}. Check the axis mapping (the samples axis must be the channel axis), or choose image type 'fluorescence'." |
 | A `(condition, biological_repeat)` missing from `repeat_groups` | `ValueError` | Names the missing pairs and asks to update the experiment design in the preprocessing brick. |

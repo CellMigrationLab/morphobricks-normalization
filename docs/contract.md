@@ -353,7 +353,7 @@ from the confirmed experiment description (experiment-v1 §3.1, §4.3), whose To
 different channels (N43 is replaced by per-row presence); a channel is pooled, summarized and
 checked only over the planes that have it, never by its position in the image. A fitted group
 in which only some planes have a channel is refused (`ChannelScopeIncompleteError`, the Spec's
-`A_SCOPE_INCOMPLETE`, experiment-v1 §8) unless the user selects those planes with
+`A_SCOPE_INCOMPLETE`, experiment-v1 §8, which it carries as its `code` attribute) unless the user selects those planes with
 `NormalizationSettings(partial_channels="planes_with_channel")`, which is stored with the run's
 settings (§8.3) and reported per fit (`channel_partially_present`, §9.2). An index given where
 an ID is expected is refused (`ValueError`), never read as an ID.

@@ -522,3 +522,28 @@ def test_a_single_text_is_never_split_into_channel_ids():
         parameters.select("DNA")
     with pytest.raises(ValueError, match="expected a list of channel IDs"):
         parameters.apply(pixels[0], channels="DNA")
+
+
+def test_channel_scope_incomplete_carries_its_spec_code():
+    # #121: the Spec code is an attribute, as on RegionMaskError, so callers need not parse it.
+    a = compute_plane_histogram(np.arange(10, dtype=np.uint8))
+    rows = [
+        PlaneRecord(
+            "c/r/a.tif", "c", "r", "single", (a, a), position_id="p", channels=("DNA", "PHASE")
+        ),
+        PlaneRecord("c/r/b.tif", "c", "r", "single", (a,), position_id="p", channels=("DNA",)),
+    ]
+    assert ChannelScopeIncompleteError.code == "A_SCOPE_INCOMPLETE"
+    with pytest.raises(ChannelScopeIncompleteError) as refused:
+        fit(rows, NormalizationSettings(method="minmax"), group="r")
+    assert refused.value.code == "A_SCOPE_INCOMPLETE"
+    assert refused.value.channels == {"PHASE": ("c/r/b.tif::z=0,t=0",)}
+    assert str(refused.value) == (  # the message is unchanged by the code
+        "A_SCOPE_INCOMPLETE: in group 'r', channel PHASE is present in 1 of 2 planes (absent "
+        "from c/r/b.tif::z=0,t=0). A channel is not fitted over part of a group without your "
+        "choice, and an absent channel is never filled in. Fit groups whose planes all have the "
+        "channel (for example one biological repeat that acquired it), leave the channel out with "
+        "channels=[...], or select the planes that have it with "
+        "NormalizationSettings(partial_channels='planes_with_channel'), which is stored with the "
+        "run's settings."
+    )

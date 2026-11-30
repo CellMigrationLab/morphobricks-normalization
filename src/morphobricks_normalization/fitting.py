@@ -78,7 +78,16 @@ class ChannelScopeIncompleteError(ValueError):
     Raised by :func:`fit` unless the settings select the planes that have the channel
     (``partial_channels="planes_with_channel"``). ``channels`` maps each such channel ID to
     the ``plane_id`` of every plane of the group that lacks it.
+
+    Attributes
+    ----------
+    code
+        Always ``"A_SCOPE_INCOMPLETE"``.
+    channels
+        Each incomplete channel ID mapped to the ``plane_id`` of every plane that lacks it.
     """
+
+    code = "A_SCOPE_INCOMPLETE"
 
     def __init__(self, message: str, channels: dict[str, tuple[str, ...]]) -> None:
         super().__init__(message)

@@ -12,6 +12,22 @@ The decisions are in [docs/plan.md](docs/plan.md) §12.
   `RegionMaskError`), so a calling brick reads the Spec code without parsing the message
   (#121). The message and the `channels` attribute are unchanged.
 
+### Changed
+
+- **Stricter accepted input** (#122, plan N74, contract §1.5): `check_channel_id` and
+  `check_channel_ids`, and so every public record, table and parameter that takes channel IDs
+  (`PlaneRecord`, `plane_histograms.csv`, `Parameters`, `fit`, summaries, range checks), refuse
+  the channel IDs experiment-v1 §3.2 forbids: `NA`, `nan`, `none`, `null` in any case, and the
+  reserved names `whole`, `cell`, `nucleus`, `cytoplasm`, `ring`, `expanded_nucleus`,
+  `condition`, `biological_repeat`, `repeat`, `technical_repeat`, `position_id`, `image_file`,
+  `image_path`, `mask_file`, `patch_file`, `patch_id`, `label_id`, `z`, `z0`, `z1`, `c`, `t`,
+  compared case-folded (so `C`, `Z` and `T` are refused). `R`, `G`, `B` and every other ID stay
+  valid, with unchanged outputs. `CHANNEL_ID_PATTERN` is unchanged.
+  **Migration:** an experiment description cannot declare these IDs, so a confirmed description
+  is unaffected; a caller or test that used such a name as an ad-hoc channel ID (for example
+  `C`) must rename it, and a `plane_histograms.csv` with such a channel column is now refused
+  when read.
+
 ## v0.9.0 (2026-11-29)
 
 Minor release (#116) with a **breaking change of default**: the settings follow MorphoBricks-Spec

@@ -7,6 +7,13 @@ channel another unit has (``v05``, ``v17``). An ID follows the Spec's Token rule
 (experiment-v1 §3.2), ``^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$``; it may contain ``_``
 (``PAX_488``), so column names are never split on ``_`` (:mod:`~morphobricks_normalization.csv_io`).
 
+An ID is also not one of the Label rule's missing-value words (``NA``, ``nan``, ``none``,
+``null``, in any case) and not a name on the Spec's reserved list (``cell``, ``z``, ...,
+compared case-folded), experiment-v1 §3.2: a column such as ``Histogram_Mean_NA`` could be read
+back as missing, and a reserved name would clash with a compartment or column name. ``R``, ``G``
+and ``B`` are valid IDs (the RGB tokens). These rules are the channel ID's alone:
+:data:`CHANNEL_ID_PATTERN`, which other bricks import, stays the Token regular expression only.
+
 IDs are compared exactly: nothing is trimmed, re-cased or normalized (experiment-v1 §3.3).
 Which IDs exist and which channel of a file each one names is the calling brick's knowledge
 (the description); this module only checks that a value is a well-formed ID.
@@ -20,6 +27,42 @@ from collections.abc import Iterable
 # experiment-v1 §3.2, the Token rule. It also keeps ``;`` (the separator of the ``channels``
 # cell) and ``,`` out of an ID.
 CHANNEL_ID_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*")
+
+# experiment-v1 §3.2, the Label rule: words that read as a missing value, "in any case". Those
+# the Token regular expression already refuses ("", "n/a", "<NA>") are listed for completeness.
+_MISSING_WORDS = frozenset({"", "na", "nan", "none", "null", "n/a", "<na>"})
+
+# experiment-v1 §3.2, the reserved list of channel and mask IDs, compared case-folded. It is
+# closed (a new entry needs a new experiment schema_version). Not the forbidden-name list of
+# §4.7, and not the object-set rule (an ``in`` part), which is for mask IDs only.
+_RESERVED_NAMES = frozenset(
+    {
+        # MorphoRelate compartment names
+        "whole",
+        "cell",
+        "nucleus",
+        "cytoplasm",
+        "ring",
+        "expanded_nucleus",
+        # MorphoRelate reserved column names
+        "condition",
+        "biological_repeat",
+        "repeat",
+        "technical_repeat",
+        "position_id",
+        "image_file",
+        "image_path",
+        "mask_file",
+        "patch_file",
+        "patch_id",
+        "label_id",
+        "z",
+        "z0",
+        "z1",
+        "c",
+        "t",
+    }
+)
 
 
 def check_channel_id(channel: object, where: str = "") -> str:
@@ -40,10 +83,26 @@ def check_channel_id(channel: object, where: str = "") -> str:
     Raises
     ------
     ValueError
-        For an index (an int), a value that is not text, or text that is not a Token.
+        For an index (an int), a value that is not text, text that is not a Token, a
+        missing-value word (``NA``, ``nan``, ``none``, ``null`` in any case) or a name on the
+        Spec's reserved list (case-folded), experiment-v1 §3.2.
     """
     prefix = f"{where}: " if where else ""
     if isinstance(channel, str) and CHANNEL_ID_PATTERN.fullmatch(channel):
+        folded = channel.casefold()
+        if folded in _MISSING_WORDS:
+            raise ValueError(
+                f"{prefix}{channel!r} cannot be a channel ID: it reads as a missing value "
+                "(NA, nan, none and null are refused in any case, experiment-v1 §3.2), so a "
+                "column named by it could be read back as empty. Rename the channel in the "
+                "experiment description."
+            )
+        if folded in _RESERVED_NAMES:
+            raise ValueError(
+                f"{prefix}{channel!r} cannot be a channel ID: {folded!r} is a reserved name "
+                "(a compartment or column name such as 'cell' or 'z', refused in any case, "
+                "experiment-v1 §3.2). Rename the channel in the experiment description."
+            )
         return channel
     if not isinstance(channel, str):
         raise ValueError(

@@ -204,8 +204,8 @@ def test_apply_refuses_a_wrong_channel_axis():
         parameters.apply(np.zeros((3, 4)), channel_axis=0, channels=["A", "B"])
     with pytest.raises(ValueError, match="outside"):
         parameters.apply(np.zeros((2, 4)), channel_axis=2, channels=["A", "B"])
-    with pytest.raises(ValueError, match="not C; normalize those channels"):
-        parameters.apply(np.zeros((2, 4)), channel_axis=0, channels=["A", "C"])
+    with pytest.raises(ValueError, match="not E; normalize those channels"):
+        parameters.apply(np.zeros((2, 4)), channel_axis=0, channels=["A", "E"])
     with pytest.raises(ValueError, match="never by its position"):
         parameters.apply(np.zeros((2, 4)), channel_axis=0, channels=[0, 1])
     with pytest.raises(ValueError, match="more than once"):
@@ -218,7 +218,7 @@ CHANNEL_COLUMN = re.compile(r"Normalization_(Offset|Scale)_[A-Za-z][A-Za-z0-9]*(
 
 @pytest.mark.parametrize(
     "channels",
-    [("DNA",), ("ACTIN", "DNA"), ("A", "B", "C", "D"), ("PAX_488",), ("C0", "PAX_488_2")],
+    [("DNA",), ("ACTIN", "DNA"), ("A", "B", "D", "E"), ("PAX_488",), ("C0", "PAX_488_2")],
 )
 def test_columns_round_trip_exactly(channels):
     rng = np.random.default_rng(len(channels) + sum(map(len, channels)))

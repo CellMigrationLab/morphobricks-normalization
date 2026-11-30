@@ -6,7 +6,7 @@ Read it, and the documents below, before changing anything.
 
 | File | What it fixes |
 |---|---|
-| `docs/plan.md` | Goals, methods, scopes, milestones, the owner's decisions N1–N74 (§12) and what is still to be measured (§13) |
+| `docs/plan.md` | Goals, methods, scopes, milestones, the owner's decisions N1–N73 (§12) and what is still to be measured (§13) |
 | `docs/contract.md` | Rules other bricks rely on: methods and formulas, interface, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
 | `CHANGELOG.md` | Release notes and migration notes |
 | `docs/archive/` | Historical record: the two done follow-ups for the calling bricks |
@@ -43,8 +43,7 @@ src/morphobricks_normalization/
   integrity.py      invariants every PlaneHistogram and HistogramTail checks when made
                     (counts, limits, tail moments) and the pixel type of every block
   tail_moments.py   exact centred moments of a tail (count, mean, std; schema version 5)
-  channels.py       canonical channel IDs (the Spec's Token rule, without the missing-value
-                    words and reserved names, N74): check_channel_id(s)
+  channels.py       canonical channel IDs (the Spec's Token rule): check_channel_id(s)
   records.py        PlaneRecord (one plane_histograms.csv row: an XYC plane, one
                     histogram per channel; position_id and channels (IDs) required),
                     plane_id, group_records; ChannelMeasurementFailure/Error (HV3)
@@ -160,7 +159,7 @@ range check.
 ## 3. How we work
 
 1. **Read first:** the plan, the contract and the modules you touch.
-2. **Ask before deciding.** Decisions N1–N74 are final (those marked withdrawn in plan §12 no longer apply); do not re-open them. A choice the
+2. **Ask before deciding.** Decisions N1–N73 are final (those marked withdrawn in plan §12 no longer apply); do not re-open them. A choice the
    plan and the contract leave open, and any change of product behaviour or file format,
    is the owner's: ask with 2–4 options, the recommended one first.
 3. **Outputs stay bit-identical** unless a change says otherwise. `tests/test_fit_goldens.py` keeps the fitted

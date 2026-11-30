@@ -644,16 +644,6 @@ edit, save and pass settings", accepted; owner decisions 2, 4, 6, 7 and 10 of th
     version, because CellPatcher and preprocessing build on the new scope words (contract
     §4.1, §8.3).
 
-Added with the project owner on 30 November 2026 (issue #122, reopened for the channel check
-only; MorphoBricks-Spec#66, consolidation plan item B1):
-
-68. **N74** The public channel-ID check applies experiment-v1 §3.2's channel-ID rules, not the
-    Token expression alone: a missing-value word of the Label rule (`NA`, `nan`, `none`, `null`,
-    in any case) and a name on the reserved list (compared case-folded) are refused. `R`, `G`
-    and `B` stay valid; `CHANNEL_ID_PATTERN` is unchanged; labels that are not channel IDs are
-    not checked by these rules. Stricter accepted input: no output for an accepted ID changes
-    (contract §1.5).
-
 Implementation choices of S3.2 where the Spec leaves the detail open (open questions 1-7 of
 pull request #90), each taken on the side the Spec states or the safer one, and listed in that
 pull request for the owner's review (not numbered decisions until the owner confirms them):

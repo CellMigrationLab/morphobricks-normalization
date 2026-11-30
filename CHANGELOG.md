@@ -4,6 +4,14 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
+## Unreleased
+
+### Added
+
+- `ChannelScopeIncompleteError.code` is `"A_SCOPE_INCOMPLETE"` (a class attribute, as on
+  `RegionMaskError`), so a calling brick reads the Spec code without parsing the message
+  (#121). The message and the `channels` attribute are unchanged.
+
 ## v0.9.0 (2026-11-29)
 
 Minor release (#116) with a **breaking change of default**: the settings follow MorphoBricks-Spec

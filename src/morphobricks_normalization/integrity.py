@@ -3,7 +3,7 @@
 :class:`~morphobricks_normalization.histogram.PlaneHistogram` and
 :class:`~morphobricks_normalization.histogram.HistogramTail` check these rules
 when they are made, so a histogram computed from pixels, built by a calling
-brick or read from ``plane_histograms.csv`` obeys the same ones. A statistic
+brick or read from ``plane_histograms.parquet`` obeys the same ones. A statistic
 that breaks a rule is refused with a ``ValueError``; nothing is clipped,
 rounded or filled in.
 

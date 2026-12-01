@@ -273,7 +273,7 @@ def check_settings(settings: NormalizationSettings, *, statistics_file: bool) ->
     settings
         The run's settings.
     statistics_file
-        Whether the preprocessing brick's ``plane_histograms.csv`` is available.
+        Whether the preprocessing brick's ``plane_histograms.parquet`` is available.
 
     Returns
     -------
@@ -291,7 +291,7 @@ def check_settings(settings: NormalizationSettings, *, statistics_file: bool) ->
         raise MethodNotAllowedError(_RGB_METHOD_MESSAGE)
     if settings.scope == "biological_repeat" and not statistics_file:
         raise MethodNotAllowedError(
-            "The biological-repeat scope needs the preprocessing brick's plane_histograms.csv, "
+            "The biological-repeat scope needs the preprocessing brick's plane_histograms.parquet, "
             "which was not given. Run the preprocessing brick on this experiment, or use the "
             "fov, plane or patch scope."
         )

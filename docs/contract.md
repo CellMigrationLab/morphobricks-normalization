@@ -23,6 +23,7 @@ with modality profiles, purpose rules, colour statistics and references is withd
 | 7. Intensity checks | Milestone 4 (done) |
 | 1.4 Robust histogram range and range check; `plane_histograms.csv` schema version 4 (6.2) | Milestone 5 (done) |
 | 1.5 and 6. Channels by canonical channel ID (`plane_histograms.csv` schema version 5); per-channel columns of 7.1 and 8.1 by ID | Stage 3 S3.2 ([ADR 0003](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0003-plane-histograms-v5.md); v0.5.0) |
+| 1.6 and 6.2. `plane_histograms.parquet` (schema version 6), its reader, writer and content digest | [ADR 0008](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0008-plane-histograms-v6.md) (v0.10.0) |
 | 3.5 Regions (`check_region`, `RegionEstimate`) and the resolver-version refusal | [ADR 0005](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0005-binary-masks.md) step 1 (plan N70; v0.7.0) |
 | 3.6 Stable optical-density helpers (`check_white`, `optical_density`, `rgb_yxc`) | Documented as stable API for preprocessing's H&E tissue mask (P2; no code change; v0.7.1) |
 | 3.7 Brightness of a time series (`time_series`) | Moved from the OpticalFlow3D Profiler (plan N72; v0.8.0) |
@@ -373,6 +374,22 @@ For planes whose channels are all present, histograms and fitted numbers are tho
 version 4 for the same pixels, bit for bit; only names change (and the parameter columns gain
 their version column, §8.1).
 
+### 1.6 Schema version 6: a Parquet table (ADR 0008, v0.10.0)
+
+[ADR 0008](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0008-plane-histograms-v6.md) (accepted 19 November 2026) replaces `plane_histograms.csv` (schema version 5)
+by `plane_histograms.parquet` (schema version 6). Only the storage changes: the bins stay exact,
+and `PlaneHistogram` keeps its dense counts, so histograms, pooled statistics, summaries, checks
+and fitted numbers are bit-identical to version 5 for the same pixels (`tools/dump_outputs.py`
+gives the same dump but for the table's own digest line). `pyarrow>=18` becomes a required
+dependency, imported only when a table is read or written (PQ8).
+
+| Module | Schema version 6 |
+|---|---|
+| `table_format.py` (new) | `SCHEMA_VERSION = 6` (an int); `OUTPUT_FILENAME = "plane_histograms.parquet"`; `METADATA_COLUMNS`, `CHANNELS_COLUMN`, `CHANNEL_FEATURES` (13, ending with `Histogram_Bins`, `Histogram_Counts`), `column_types(ids)`, `table_header(ids)`, `header_channels(header)`, `channel_column`, `channel_columns(id)`; `WRITER_PROFILE` (PQ5); `PlaneHistogramsError` (a `ValueError` with `reason`) and `CsvFormatError`, the same class under its old name. |
+| `parquet_io.py` (new) | `write_plane_histograms(records, path, *, channel_ids, failures=())` (unchanged signature); `read_plane_histogram_table(path)` and `read_plane_histograms(path)` (unchanged results); `content_sha256(path)` and `read_with_content_sha256(path)` (PQ6). |
+| `table_rows.py`, `content_digest.py` (new) | The reader's checks and the rebuilt records (PQ4); the canonical serialisation and its SHA-256 (PQ6). Pure: they never import `pyarrow`. |
+| `csv_io.py` | Kept only so `from morphobricks_normalization.csv_io import ...` keeps working in the calling bricks: it re-exports the names above. It has no reader or writer of its own and goes once the calling bricks have moved. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of `table_header` and `channel_columns` are gone (there are no per-bin columns). |
+
 ---
 
 ## 2. Interface
@@ -475,7 +492,7 @@ y_c    = (x_c − offset) / scale          for c = R, G, B
 
 - `percentile = [low, high]`, default `[1.0, 99.8]` (StarDist's examples), same rule as §3.2.
 - One pooled histogram of the R, G and B planes of the group (§4): the three channel groups
-  of `plane_histograms.csv` pooled together, or the group's pixels of all three channels.
+  of `plane_histograms.parquet` pooled together, or the group's pixels of all three channels.
 - Every channel gets the same offset and scale, so colour ratios are kept. Output float32,
   no clipping (as `normalize(..., clip=False)`).
 - **`apply` (N48):** CSBDeep's float32 arithmetic, `mi = float32(offset)`,
@@ -913,7 +930,7 @@ method, and no file format or column changes.
 |---|---|---|---|
 | `biological_repeat` | Every plane of the repeat group: one biological repeat in every condition, all technical repeats | `(repeat group label,)` | `<repeat group label>` |
 | `fov` | One field of view: all Z and T planes of one image | `source_relative_path` | `<source_relative_path>` |
-| `plane` | One plane: one Z and one T of one image (one row of `plane_histograms.csv`, or a plane's own pixels) | `plane_id` | `<source_relative_path>::z=<z>,t=<t>` |
+| `plane` | One plane: one Z and one T of one image (one row of `plane_histograms.parquet`, or a plane's own pixels) | `plane_id` | `<source_relative_path>::z=<z>,t=<t>` |
 | `patch` | The patch's own pixels | calling brick's patch identifier | `<source_relative_path>::<patch id>` |
 
 The scope words are those every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011, owner
@@ -968,7 +985,7 @@ keeps its meaning (§1.2.4): weights do not make a histogram inexact.
 
 | Statistics given to the library | Scopes |
 |---|---|
-| `plane_histograms.csv` | All four |
+| `plane_histograms.parquet` | All four |
 | None (pixels only) | `fov`, `plane` and `patch`, computed from the image's, plane's or patch's own pixels |
 
 FOV- and plane-scope parameters from pixels equal those from the file whenever the histograms are
@@ -1010,12 +1027,14 @@ Every MorphoBricks table with values per channel puts the channels in columns, n
   read as text.
 - **Per-channel columns** follow CellProfiler's naming (N42, channel token amended by ADR 0003
   HV2): `<Category>_<Feature>_<ID>`, with an optional `_<parameter>` after the channel, e.g.
-  `Intensity_MinIntensity_DNA` or `Histogram_Count_PAX_488_00042`. The channel token is the
+  `Intensity_MinIntensity_DNA` or `Histogram_Bins_PAX_488`. The channel token is the
   **canonical channel ID** from the experiment description, never the C index. Category and
   feature are CamelCase without `_`, but an ID may contain `_`, so names are **not** split on
   `_`: a reader takes the table's IDs from the parameter-less feature
-  `Histogram_ValidPixelCount_<ID>` and a bin index from the last `_NNNNN` of its column, and
-  checks the whole header against the layout it implies.
+  `Histogram_ValidPixelCount_<ID>` and checks the whole header against the layout it implies.
+  Since schema version 6 (ADR 0008 PQ2) no column carries a bin index: the per-bin columns
+  `Histogram_Count_<ID>_<NNNNN>` of versions 3 to 5 are replaced by two list columns per
+  channel.
 - Columns are grouped by channel, the channel IDs of the experiment in sorted order (Python
   string order, code point by code point: `ACTIN` < `DNA` < `PAX_488` < `actin`; HV1 says
   "sorted" and this is the order chosen, the same on every platform and locale).
@@ -1027,69 +1046,114 @@ Every MorphoBricks table with values per channel puts the channels in columns, n
 - Rows may have different channels (N43 replaced by per-row presence, HV1): a channel a row
   does not have is blank there, never zero.
 
-Common format: UTF-8, comma-separated, one header row, rows in a deterministic order, floats
-written at full precision (Python `repr`), `-0.0` written as `0.0` (N71, #105), blanks for
-missing values, written to a temporary file and replaced only once writing succeeded.
+Common format of the text tables (the summary rows of §7.1 and the parameter columns of §8.1,
+written by the calling bricks): UTF-8, comma-separated, one header row, rows in a deterministic
+order, floats written at full precision (Python `repr`), `-0.0` written as `0.0` (N71, #105),
+blanks for missing values. The plane-histogram table is a Parquet table (§6.2): its rows are in
+the writer's order, its missing values are null, `-0.0` is written as `0.0` there too, and it
+is written to a temporary file and replaced only once writing succeeded.
 
-### 6.2 `plane_histograms.csv` (schema version 5)
+### 6.2 `plane_histograms.parquet` (schema version 6)
 
-One row per XYC plane: every channel of one image at one Z and T position (an RGB plane is one
-row with channels R, G, B), with each channel's histogram of §1.2.2. The row count is the plane
-count (N41). The histograms are those of schema version 4 (the underflow and overflow columns
-of the robust range, §1.4, N56; zero with the default min-max range); version 5 names the
-channels by canonical channel ID and adds the presence column (ADR 0003 HV1, HV2).
+The format is fixed by [ADR 0008](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0008-plane-histograms-v6.md) (PQ1-PQ9), which binds this section; the Spec's golden
+tables (`tools/plane_histograms_v6/`, copied byte for byte into `tests/spec_plane_histograms_v6/`
+and pinned) are its conformance cases.
 
-**Plane columns**
+One Parquet file, one row per XYC plane: every channel of one image at one Z and T position (an
+RGB plane is one row with channels R, G, B), with each channel's histogram of §1.2.2. The row
+count is the plane count (N41). The bins and their meaning are those of version 5 (exact bins by
+default, `dtypes.default_bin_count`); only the storage changed: each measured channel stores the
+indices of its non-zero bins and their counts in two list columns, and the table has
+**16 + 13 × (number of channel IDs)** columns whatever the bin count (PQ1, PQ2).
+
+**Plane columns**, in this order, then the presence column:
 
 | Column | Type | Meaning |
 |---|---|---|
-| `position_id` | text, required | The XY position within its technical repeat (MorphoBricks decision D02): from reliable metadata, or the image file name without extension when one file holds exactly one position, as morphobricks-preprocessing writes it. Never blank: `PlaneRecord` refuses a record without it, and the reader refuses a row with it blank (it is not filled in or guessed). |
-| `image_file` | text | File name. |
-| `z`, `t` | integer | Zero-based plane coordinates, always written; 0 for an axis the image does not have (preprocessing contract §2). Whole numbers 0 or above; `PlaneRecord` refuses booleans, fractions, text and negative numbers. |
-| `condition`, `biological_repeat`, `technical_repeat` | text | Folder labels; `single` when absent. Always read as text. |
-| `source_relative_path` | text | Path relative to the experiment root, `/`-separated. |
-| `plane_id` | text | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
-| `dtype` | text | NumPy dtype name, e.g. `uint16`; the same for every channel. |
-| `bit_depth` | integer | Storage bits (8, 16, 32, 64). |
-| `channel_count` | integer | Number of channels of the source image, the length of `channels`. |
-| `total_pixel_count` | integer | Pixels in one channel of the plane (height × width). |
-| `bin_count` | integer | Number of histogram bins per channel; the same in every row. |
-| `schema_version` | text | `5`. Versions 1 and 2 had one row per plane and channel with a `c` column; version 3 had no underflow and overflow columns; version 4 named the channels by C index; a table of another version is refused and recomputed on the next run, never converted (HV4). |
-| `channels` | text | The presence column (HV1): the canonical channel IDs of the plane, in source order (entry *i* is source channel C*i*, the imaging unit's confirmed `channels` list), `;`-separated. Never blank. It is the last plane column, right after `schema_version` and before every per-channel column (the Spec fixes the column, not its place; this is the place). There is no `failed_channels` column. |
+| `position_id` | `string`, required | The XY position within its technical repeat (MorphoBricks decision D02): from reliable metadata, or the image file name without extension when one file holds exactly one position, as morphobricks-preprocessing writes it. Never blank: `PlaneRecord` refuses a record without it, and the reader refuses a row with it blank (it is not filled in or guessed). |
+| `image_file` | `string` | File name. |
+| `z`, `t` | `int64` | Zero-based plane coordinates, always written; 0 for an axis the image does not have (preprocessing contract §2). Whole numbers 0 or above. |
+| `condition`, `biological_repeat`, `technical_repeat` | `string` | Folder labels; `single` when absent. |
+| `source_relative_path` | `string` | Path relative to the experiment root, `/`-separated. |
+| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
+| `dtype` | `string` | NumPy dtype name, e.g. `uint16`; the same for every channel. |
+| `bit_depth` | `int64` | Storage bits of the dtype (8, 16, 32, 64). |
+| `channel_count` | `int64` | Number of channels of the source image, the length of `channels`. |
+| `total_pixel_count` | `int64` | Pixels in one channel of the plane (height × width). |
+| `bin_count` | `int64` | Number of histogram bins per channel; the same in every row, in the dtype's range (§1.2.1). |
+| `schema_version` | `int64` | `6` in every row (PQ7). |
+| `channels` | `string` | The presence column (HV1): the canonical channel IDs of the plane, in source order (entry *i* is source channel C*i*, the imaging unit's confirmed `channels` list), `;`-separated. Never blank. There is no `failed_channels` column. |
+
+No plane column is ever null.
 
 **Per-channel columns**, for every channel ID of the experiment (given to the writer from the
-description, so every parallel shard has the same header), in sorted order, in this order:
+description, so every parallel shard has the same columns), in sorted order, in this order:
 
 | Column | Type | Meaning |
 |---|---|---|
-| `Intensity_MinIntensity_<ID>`, `Intensity_MaxIntensity_<ID>` | number or blank | Exact finite extrema of the channel. Floats written at full precision. |
-| `Histogram_ValidPixelCount_<ID>` | integer | Finite pixels; equals the sum of the channel's count columns plus its underflow and overflow counts. |
-| `Histogram_BinningMin_<ID>`, `Histogram_BinningMax_<ID>` | number or blank | Range the channel's bins cover: its extrema, or its robust limits (§1.4). |
-| `Histogram_UnderflowCount_<ID>`, `Histogram_UnderflowMean_<ID>`, `Histogram_UnderflowStd_<ID>` | integer, number, number | Pixels below `Histogram_BinningMin_<ID>`: their count, their mean and their population standard deviation, each the float64 nearest its exact value (centred moments, §1.4, N65). Always written; `0`, `0.0`, `0.0` with the min-max range and for exact histograms. |
-| `Histogram_OverflowCount_<ID>`, `Histogram_OverflowMean_<ID>`, `Histogram_OverflowStd_<ID>` | integer, number, number | The same for the pixels above `Histogram_BinningMax_<ID>`. |
-| `Histogram_Count_<ID>_00000` … `Histogram_Count_<ID>_<bin_count − 1>` | integer | Pixel count per bin, the bin number written with five digits. |
+| `Intensity_MinIntensity_<ID>`, `Intensity_MaxIntensity_<ID>` | `string` | Exact finite extrema of the channel, as version 5's text: a decimal integer for an integer dtype (no sign but `-`, no leading zero, never `-0`), the shortest round-trip `repr` of the float64 value for a float dtype, `0.0` for a zero of either sign. Null when the channel has no valid pixel. Text keeps 64-bit integers above 2^53 exact. |
+| `Histogram_ValidPixelCount_<ID>` | `int64` | Finite pixels: the counts plus the underflow and overflow counts. |
+| `Histogram_BinningMin_<ID>`, `Histogram_BinningMax_<ID>` | `string` | Range the channel's bins cover: its extrema, or its robust limits (§1.4); the same text rule; null without a valid pixel. |
+| `Histogram_UnderflowCount_<ID>`, `Histogram_UnderflowMean_<ID>`, `Histogram_UnderflowStd_<ID>` | `int64`, `double`, `double` | Pixels below `Histogram_BinningMin_<ID>`: their count, their mean and their population standard deviation (§1.4, N65); `0`, `0.0`, `0.0` with the min-max range. Finite, `0.0` never `-0.0`. |
+| `Histogram_OverflowCount_<ID>`, `Histogram_OverflowMean_<ID>`, `Histogram_OverflowStd_<ID>` | `int64`, `double`, `double` | The same for the pixels above `Histogram_BinningMax_<ID>`. |
+| `Histogram_Bins_<ID>` | `list<int32>` | The indices of the non-zero bins, strictly increasing, in `[0, bin_count)`. |
+| `Histogram_Counts_<ID>` | `list<int64>` | Their counts, each above 0, as many as the indices, summing to valid − underflow − overflow. |
 
-A 16-bit image with exact histograms has 65,536 count columns per channel, so the table is
-very wide; read it with `read_plane_histograms`, not a spreadsheet program.
+`string` is never `large_string` and `list` never `large_list`; a list item's field name and
+the fields' nullability flags carry no meaning. Nothing is written in the file's key-value
+metadata, and a reader ignores it.
 
-The reader checks every channel: the counts add up to `Histogram_ValidPixelCount_<ID>`, an
-empty tail has zero sums, the extrema enclose the binning limits, and a binning limit differs
-from its extremum exactly when its tail is not empty.
-
-**Presence, absence and failure (HV1, HV3).** A channel the row lists in `channels` is
-*present*: all its cells hold a measured histogram (a measured channel without finite pixels
-is an empty histogram, `Histogram_ValidPixelCount_<ID>` 0 and blank limits, as before). A
-channel of the header the row does not list is *absent*: every cell is blank; the reader
-refuses any value there, so a zero or NaN histogram can never stand for an absent channel.
-Absent is not failed: a failed measurement is not a state of the table. If any channel
-measurement of the run failed, the writer is given the failures
+**Presence, absence and failure (HV1, HV3, PQ3).** A channel the row lists in `channels` is
+*present*: its count, tail and list columns are never null; a measured channel without finite
+pixels has `Histogram_ValidPixelCount_<ID>` 0, null limits and two **empty** lists `[]`. A
+channel of the header the row does not list is *absent*: all 13 of its columns are **null**; the
+reader refuses any value there, `[]` and `0` included, so an empty or zero histogram can never
+stand for an absent channel. Absent is not failed: a failed measurement is not a state of the
+table. If any channel measurement of the run failed, the writer is given the failures
 (`ChannelMeasurementFailure`) and writes nothing, raising `ChannelMeasurementError` with every
 failing plane and channel. A file already at the path (an earlier run's table) is **removed**,
 and the error names it (`removed`): left in place, it would sit beside this run's other outputs
 and read as this run's table. Nothing else is touched, and every other error leaves an existing
-file as it was (the temporary-file write of §6.1). The reader also refuses a
-`channels` cell that is blank, repeats an ID, names an ID the header lacks or disagrees with
-`channel_count`, and planes of one image that list different channels.
+file as it was.
+
+**Writer (PQ5).** Rows in the order given; one bin count per table; per channel
+`np.flatnonzero` of the dense counts and the counts there, the list columns built from the
+concatenated values and their offsets (no loop over bins); written to a temporary file in the
+destination folder and moved into place (`os.replace`). A fixed profile, so one environment
+writes the same bytes for the same rows: `zstd` compression at level 3, dictionary encoding,
+no statistics, page checksums, no stored Arrow schema, and row groups of at most 32,767 rows
+(one row group up to that size), so each row group's list column fits `list`'s int32 offsets.
+
+**Reader (PQ4).** Every rule is a refusal, never a repair, raising `PlaneHistogramsError` whose
+`reason` names the rule (the reasons of the Spec's reference checker; `histogram` for an
+invariant of §1.2.2): a Parquet file; the column names, order and types above; `schema_version`
+6 in every row; no null plane column; a supported dtype and its `bit_depth`; `bin_count` in the
+dtype's range and the same in every row; z, t ≥ 0 and a non-blank `position_id`; `plane_id` and
+`image_file` equal to what the path, z and t give; `channels` naming distinct IDs of the header,
+as many as `channel_count`; `plane_id` unique; one channel list per image; channel IDs that follow
+the Token rule; absent channels all null and present ones never null; tail means and standard
+deviations finite and never `-0.0`; limits in the text rule; two lists of equal length without
+null elements, indices strictly increasing in `[0, bin_count)`, counts above 0 summing to valid −
+underflow − overflow. Then each row is rebuilt as version 5's `PlaneRecord` with one dense
+`PlaneHistogram` per present channel, which checks every invariant of §1.2.2 as before (valid ≤
+total, limits present and ordered, tails where and as their limits allow). The checks of the
+lists are made with NumPy on whole columns, without a loop over bins.
+
+**Identity: the content digest (PQ6).** `content_sha256(path)` is the SHA-256 (lowercase hex) of
+a canonical serialisation of the decoded, checked table (ADR 0008, "The content digest"): the
+preamble `MorphoBricks plane_histograms schema_version 6 content`, the row and column counts, then
+column by column in file order its name, a type code and every row's value (null or the value,
+little-endian). Compression, encodings, row groups, statistics, key-value metadata and the
+writer's name never enter it; row order does. A table that fails a check has no digest. Tables
+written by other `pyarrow` versions or with other writer settings have other bytes and the same
+digest; the run manifest records both (the file's SHA-256 for integrity, `content_sha256` for
+identity), and consumers record `content_sha256` as provenance. It reproduces the digests of the
+Spec's golden tables. `read_with_content_sha256(path)` reads, checks and digests a table once.
+
+**Earlier versions (PQ7).** A file that is not Parquet is refused. If it is a CSV whose first row
+has `schema_version` 1 to 5 (read with the header only, never the whole file), or a Parquet table
+with such a value in any row, the message names the version, version 6 and the fix (§9.1).
+There is no converter and no reader of an earlier layout (ADR 0002 AR10).
 
 The biological-repeat pairing, its confirmation and the controls are not part of this file;
 they are in the preprocessing brick's `experiment_design.csv` (follow-up P3).
@@ -1098,7 +1162,7 @@ they are in the preprocessing brick's `experiment_design.csv` (follow-up P3).
 
 ## 7. Intensity checks
 
-Computed from `plane_histograms.csv` rows alone (N38).
+Computed from `plane_histograms.parquet` rows alone (N38).
 
 ### 7.1 Image summaries
 
@@ -1265,7 +1329,7 @@ Raised as exceptions before any pixel is normalized; the calling brick blocks th
 |---|---|---|
 | A method other than `percentile` with `rgb` | `MethodNotAllowedError` | "RGB images are normalized with StarDist's percentile method only, which scales the three colour channels together. Use method 'percentile'." |
 | An unknown scope, including the removed `condition`, `technical_repeat` and `experiment` | `ValueError` | "Scope '{scope}' does not exist. Choose 'biological_repeat' (one biological repeat across all conditions), 'fov' (all Z and T planes of one image), 'plane' (one Z and T of one image) or 'patch'." |
-| `biological_repeat` without the statistics file | `MethodNotAllowedError` | "The biological-repeat scope needs the preprocessing brick's plane_histograms.csv, which was not given. Run the preprocessing brick on this experiment, or use the fov, plane or patch scope." |
+| `biological_repeat` without the statistics file | `MethodNotAllowedError` | "The biological-repeat scope needs the preprocessing brick's plane_histograms.parquet, which was not given. Run the preprocessing brick on this experiment, or use the fov, plane or patch scope." |
 | `rgb` rows or arrays whose channels are not `R`, `G`, `B` in this order | `ValueError` | Names the plane or array and the IDs found, and asks to declare the unit `rgb` or choose `fluorescence` |
 | `rgb` without exactly three channels, or with a pixel type other than an 8- or 16-bit integer (float, 32- or 64-bit integer) | `ValueError` | "RGB normalization needs images with exactly three 8- or 16-bit colour channels, but these images have {n} channels of type {dtype}. Check the axis mapping (the samples axis must be the channel axis), or choose image type 'fluorescence'." |
 | A `(condition, biological_repeat)` missing from `repeat_groups` | `ValueError` | Names the missing pairs and asks to update the experiment design in the preprocessing brick. |
@@ -1273,19 +1337,20 @@ Raised as exceptions before any pixel is normalized; the calling brick blocks th
 | Group without finite pixels | `NoValidPixelsError` | Existing message |
 | Zero or non-finite scale (fluorescence only; `rgb` adds `1e-20`, §3.3) | `ValueError` | Existing message |
 | Percentiles outside `0 ≤ low < high ≤ 100`; unknown `pooling` or `image_type` | `ValueError` | Existing message for percentiles; the allowed values otherwise |
-| Statistics file with unexpected columns, schema version or inconsistent counts | `CsvFormatError` | Existing messages |
-| Statistics file row whose `plane_id`, `image_file` or `bit_depth` differs from what its `source_relative_path`, `z`, `t` and `dtype` give | `CsvFormatError` | Names the file, line, column, stored value and implied value, and asks to run the preprocessing brick again |
-| Statistics file with the columns but no rows | `CsvFormatError` | Names the file and asks to run the preprocessing brick again |
-| Two rows with the same `plane_id`: in the statistics file, or given to `write_plane_histograms`, `scope_groups`, `fit` or `image_summaries` | `CsvFormatError` (file), `ValueError` | Names the plane and both lines (file) or every repeated plane, and asks to remove the repeats or run the preprocessing brick again |
-| A histogram or tail that breaks the invariants of §1.2.2 (negative or wrapping counts, valid above total, missing or disordered limits, impossible tail moments) | `ValueError`; `CsvFormatError` in the file | Names the rule and the values; in the file also the line and channel |
-| A `PlaneRecord` without `position_id` (None, blank or not text); in the file a row with `position_id` blank | `ValueError`; `CsvFormatError` in the file | Names the image, says every plane needs its position and asks to run the preprocessing brick again |
-| A plane coordinate `z` or `t` that is not a whole number 0 or above | `ValueError`; `CsvFormatError` in the file | Names the image, coordinate and value |
+| Statistics file that breaks a rule of §6.2 (not Parquet, other columns or types, an unknown schema version, a null where a value is required or a value where null is, lists out of order or not summing, a limit not in the text rule) | `PlaneHistogramsError` (a `ValueError`; `reason` names the rule; `CsvFormatError` is the same class under its old name) | Names the file, the row (counted from 1), the column or channel and the rule, and asks to run the preprocessing brick again |
+| Statistics file row whose `plane_id`, `image_file` or `bit_depth` differs from what its `source_relative_path`, `z`, `t` and `dtype` give | `PlaneHistogramsError` (`plane_id`, `dtype`) | Names the file, row, column, stored value and implied value, and asks to run the preprocessing brick again |
+| Statistics file with the columns but no rows | `PlaneHistogramsError` (`no_rows`) | Names the file and asks to run the preprocessing brick again |
+| Two rows with the same `plane_id`: in the statistics file, or given to `write_plane_histograms`, `scope_groups`, `fit` or `image_summaries` | `PlaneHistogramsError` (file, `duplicate_plane`), `ValueError` | Names the plane and both lines (file) or every repeated plane, and asks to remove the repeats or run the preprocessing brick again |
+| A histogram or tail that breaks the invariants of §1.2.2 (negative or wrapping counts, valid above total, missing or disordered limits, impossible tail moments) | `ValueError`; `PlaneHistogramsError` in the file (`histogram`, or the rule the reader checks itself) | Names the rule and the values; in the file also the row and channel |
+| A `PlaneRecord` without `position_id` (None, blank or not text); in the file a row with `position_id` blank | `ValueError`; `PlaneHistogramsError` in the file | Names the image, says every plane needs its position and asks to run the preprocessing brick again |
+| A plane coordinate `z` or `t` that is not a whole number 0 or above | `ValueError`; `PlaneHistogramsError` in the file | Names the image, coordinate and value |
 | A block of another pixel type than the plane's | `ValueError` | Names the block and both pixel types |
 | `repeat_groups` with an empty or non-text label, or two biological repeats of one condition in one repeat group | `ValueError` | Names the pairs and the label, and asks to correct the experiment design in the preprocessing brick |
 | A group of more than 2**63 − 1 finite pixels | `ValueError` | Asks to pool fewer planes |
-| Statistics file of schema version 1, 2, 3 or 4 (HV4) | `CsvFormatError` | "This plane_histograms.csv was written with schema version {version}, {what}. This version reads schema version 5 only, with every channel named by its canonical channel ID from the experiment description; old tables are not converted. Run the preprocessing brick again on this experiment: it recomputes the table (schema version 5)." — `{what}` is "one row per channel" (1, 2), "its channels named by index and without the underflow and overflow columns" (3), "its channels named by their index in the image (C0, C1, ...)" (4) |
-| A failed channel measurement given to `write_plane_histograms` (HV3) | `ChannelMeasurementError` | Names every failing plane and channel and its reason, says plane_histograms.csv was not written (and, when it removed an earlier run's table at the path, names it) and asks to fix the cause and run the preprocessing brick again |
-| A value in a cell of a channel the row does not list; a `channels` cell blank, with a repeated or unknown ID, or not matching `channel_count`; planes of one image listing different channels | `CsvFormatError` (file), `ValueError` (records) | Names the file, line, channel and columns |
+| Statistics file of schema version 1, 2, 3, 4 or 5 (HV4, ADR 0008 PQ7): a `plane_histograms.csv`, or a Parquet table holding such a `schema_version` | `PlaneHistogramsError` (`schema_version_refused`) | "{path}: This plane-histogram table was written with schema version {version}, {what}. This version reads schema version 6 only (plane_histograms.parquet, one Parquet table); old tables are not converted. Run the preprocessing brick again on this experiment: it recomputes the table as plane_histograms.parquet (schema version 6)." — `{what}` is "one row per channel" (1, 2), "its channels named by index and without the underflow and overflow columns" (3), "its channels named by their index in the image (C0, C1, ...)" (4), "one text column per histogram bin in plane_histograms.csv" (5) |
+| `pyarrow` missing when a table is read or written | `ImportError` | Names the requirement `pyarrow>=18` and how to install it; there is no CSV fallback (PQ8) |
+| A failed channel measurement given to `write_plane_histograms` (HV3) | `ChannelMeasurementError` | Names every failing plane and channel and its reason, says plane_histograms.parquet was not written (and, when it removed an earlier run's table at the path, names it) and asks to fix the cause and run the preprocessing brick again |
+| A value (also `[]` or `0`) in a column of a channel the row does not list, or a null in a listed one; a `channels` cell blank, with a repeated or unknown ID, or not matching `channel_count`; planes of one image listing different channels | `PlaneHistogramsError` (file), `ValueError` (records) | Names the file, row, channel and columns |
 | A fitted group in which only some planes have a channel to fit, with `partial_channels="refuse"` (default; Spec `A_SCOPE_INCOMPLETE`) | `ChannelScopeIncompleteError` (a `ValueError`; `channels` maps each such ID to the planes that lack it) | "A_SCOPE_INCOMPLETE: in group '{group}', channel {ID} is present in {k} of {n} planes (absent from ...). ..." naming every such channel, and the three ways on: groups whose planes all have it, `channels=[...]` without it, or `partial_channels='planes_with_channel'` |
 | A parameter row without `normalization_parameters_version`, or of another version (§8.1) | `ValueError` | Says the row was written by normalization 0.4 or earlier (or names its version), that old parameters are not converted, and asks to fit again |
 | A record or writer channel that is not a canonical channel ID (an index included), a record channel not in the writer's `channel_ids`, a requested channel no plane of the group has | `ValueError` | Names the value or channel and what to do; an absent channel is never fitted from zeros |
@@ -1298,12 +1363,12 @@ Raised as exceptions before any pixel is normalized; the calling brick blocks th
 | An empty region given to `white_from_region` or `stain_vectors_from_regions` (§3.4) | `ValueError` | The fixed `empty_region` messages of §3.4 (`region_white` and `region_vectors` return `RegionEstimate(None, "empty_region")` instead) |
 | A resolver contract version a consumer does not support (built by `refuse_resolver_version`, raised by the consumer; §3.5) | `ResolverVersionError` (a `ValueError`; `code` `RESOLVER_VERSION_UNSUPPORTED`) | The fixed message of §3.5 |
 
-Tables of schema versions 1 to 4 are recognised by the `schema_version` value of their rows alone and
-refused with the messages above; no reader or converter of their layouts exists (the owner's ruling
-of 10 November 2026: no backward compatibility before the first pipeline release; ADR 0003 HV4 for
-version 4). A version 1 to 4 header with no rows has no such value and is refused by its columns
-("does not have the plane-histogram columns" for versions 1 and 2, "does not have the per-channel
-columns of schema version 5" for versions 3 and 4), without the pointed message.
+Tables of schema versions 1 to 5 are recognised by the `schema_version` value alone and refused
+with the message above; no reader or converter of their layouts exists (the owner's ruling of
+10 November 2026; ADR 0003 HV4 for version 4; ADR 0008 PQ7 for version 5, confirmed on
+1 December 2026 as an explicit exception to owner decision 4). A CSV is read only as far as its
+header and first row; a CSV without that value (a header with no rows, or another version) is
+refused as "not a Parquet file", without the pointed message.
 
 ### 9.2 Warnings
 

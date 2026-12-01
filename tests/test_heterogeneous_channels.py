@@ -13,9 +13,8 @@ compared with ``rel=1e-12``. Fits of the same pixels under two layouts are compa
 ``==`` (bit for bit).
 """
 
-import csv
-
 import numpy as np
+import pyarrow.parquet as pq
 import pytest
 
 from described import FIXTURES, fixture, images, parse, pixels_of, record, records, renamed
@@ -26,6 +25,7 @@ from morphobricks_normalization import (
     NormalizationSettings,
     Parameters,
     PooledHistogram,
+    content_sha256,
     fit,
     group_name,
     image_summaries,
@@ -114,7 +114,7 @@ def in_repeat(group):
     return lambda unit, path, t: unit.repeat == group
 
 
-def table(tmp_path, description, rows, name="plane_histograms.csv"):
+def table(tmp_path, description, rows, name="plane_histograms.parquet"):
     path = write_plane_histograms(rows, tmp_path / name, channel_ids=description.channel_ids)
     return path, read_plane_histogram_table(path)
 
@@ -139,17 +139,15 @@ def test_owner_case_table_lists_every_id_and_leaves_the_extra_stain_blank_elsewh
     description, path, rows = owner
     assert read_plane_histogram_table(path).channel_ids == (*SHARED[:2], "EXTRA_STAIN", "TUBULIN")
     assert len(rows) == 3 * 2 * 2 * 2  # one row per plane: repeats x conditions x images x T
-    with open(path, newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
-            extra = [
-                v for k, v in row.items() if k.endswith("_EXTRA_STAIN") or "_EXTRA_STAIN_" in k
-            ]
-            if row["biological_repeat"] == "Biological_repeat_2":
-                assert row["channels"] == "DNA;ACTIN;TUBULIN;EXTRA_STAIN"
-                assert all(v != "" for v in extra)
-            else:
-                assert row["channels"] == "DNA;ACTIN;TUBULIN"
-                assert set(extra) == {""}  # blank, never a zero or NaN histogram
+    for row in pq.read_table(path).to_pylist():
+        extra = [v for k, v in row.items() if k.endswith("_EXTRA_STAIN")]
+        assert len(extra) == 13
+        if row["biological_repeat"] == "Biological_repeat_2":
+            assert row["channels"] == "DNA;ACTIN;TUBULIN;EXTRA_STAIN"
+            assert all(v is not None for v in extra)
+        else:
+            assert row["channels"] == "DNA;ACTIN;TUBULIN"
+            assert all(v is None for v in extra)  # null, never a zero, [] or NaN histogram
 
 
 def test_the_header_lists_the_declared_channel_ids_not_retired_ones(tmp_path):
@@ -259,8 +257,8 @@ def test_v04_swapped_order_gives_the_same_results_per_id_as_the_unswapped_layout
         "DrugA": ("ACTIN", "DNA"),
     }
     straight = parse(_unswapped_v04_text())  # the same description, DrugA as DNA, ACTIN
-    _, a = table(tmp_path, swapped, records(swapped), "a.csv")
-    _, b = table(tmp_path, straight, records(straight), "b.csv")
+    _, a = table(tmp_path, swapped, records(swapped), "a.parquet")
+    _, b = table(tmp_path, straight, records(straight), "b.parquet")
     for method in METHODS:
         for scope in ("biological_repeat", "fov"):
             settings = NormalizationSettings(method=method, scope=scope)
@@ -330,9 +328,8 @@ def test_v22_a_channel_no_image_has_is_in_the_header_blank_and_never_fitted(tmp_
     description = fixture("v22_unused_channel_warning")
     path, read = table(tmp_path, description, records(description))
     assert read.channel_ids == ("ACTIN", "DNA", "PHASE")
-    with open(path, newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
-    assert {v for row in rows for k, v in row.items() if k.endswith("_PHASE")} == {""}
+    rows = pq.read_table(path).to_pylist()
+    assert {repr(v) for row in rows for k, v in row.items() if k.endswith("_PHASE")} == {"None"}
     assert fit(read.records, NormalizationSettings()).channels == ("ACTIN", "DNA")
     with pytest.raises(ValueError, match="never fitted from zeros"):
         fit(read.records, NormalizationSettings(), channels=["PHASE"])
@@ -363,10 +360,9 @@ def test_a_channel_id_with_an_underscore_names_its_columns(tmp_path):
     description = renamed(fixture("v06_technical_repeats_different_layouts"), "PAXILLIN", "PAX_488")
     path, read = table(tmp_path, description, records(description))
     assert "PAX_488" in read.channel_ids
-    header = path.read_text(encoding="utf-8").splitlines()[0].split(",")
-    assert (
-        "Histogram_ValidPixelCount_PAX_488" in header and "Histogram_Count_PAX_488_00255" in header
-    )
+    header = pq.read_schema(path).names
+    assert "Histogram_ValidPixelCount_PAX_488" in header and "Histogram_Bins_PAX_488" in header
+    assert "Histogram_Counts_PAX_488" in header
     parameters = repeat_fits(description, read.records, **SUBSET)["R001"]
     assert "Normalization_Scale_PAX_488" in parameters.to_columns()
 
@@ -402,7 +398,7 @@ def test_an_injected_measurement_failure_writes_no_table_and_names_plane_and_cha
     with pytest.raises(ChannelMeasurementError, match=f"plane {rows[5].plane_id}, channel"):
         write_plane_histograms(
             rows,
-            tmp_path / "plane_histograms.csv",
+            tmp_path / "plane_histograms.parquet",
             channel_ids=description.channel_ids,
             failures=[failure],
         )
@@ -412,22 +408,23 @@ def test_an_injected_measurement_failure_writes_no_table_and_names_plane_and_cha
 def test_tables_are_byte_identical_serially_in_shards_and_on_resume(tmp_path):
     description = fixture("v06_technical_repeats_different_layouts")
     rows = sorted(records(description), key=lambda r: (r.source_relative_path, r.z, r.t))
-    serial = table(tmp_path, description, rows, "serial.csv")[0].read_bytes()
-    assert table(tmp_path, description, rows, "again.csv")[0].read_bytes() == serial
+    serial_path = table(tmp_path, description, rows, "serial.parquet")[0]
+    serial = serial_path.read_bytes()
+    assert table(tmp_path, description, rows, "again.parquet")[0].read_bytes() == serial
     by_file = {}
     for row in rows:
         by_file.setdefault(row.source_relative_path, []).append(row)
     shards = {}  # one per file, written in reverse order (a parallel run's completion order)
     for k, (path, members) in enumerate(reversed(list(by_file.items()))):
-        shard = table(tmp_path, description, members, f"shard{k}.csv")[0]
-        shards[path] = shard.read_bytes().splitlines(keepends=True)
-    assert len({lines[0] for lines in shards.values()}) == 1  # every shard got every ID
+        shard = table(tmp_path, description, members, f"shard{k}.parquet")
+        assert shard[1].channel_ids == tuple(sorted(description.channel_ids))  # every ID
+        shards[path] = shard[1].records
     # Merged by the final row order (path, then z and t within each staged file).
-    merged = [line for path in sorted(shards) for line in shards[path][1:]]
-    assert b"".join([shards[path][0], *merged]) == serial
+    merged = [r for path in sorted(shards) for r in shards[path]]
+    assert table(tmp_path, description, merged, "merged.parquet")[0].read_bytes() == serial
     # A resumed run: half the shards from before, half written again, the same bytes.
     resumed = {**shards, **{p: shards[p] for p in sorted(shards)[::2]}}
-    assert (
-        b"".join([shards[path][0], *[ln for p in sorted(resumed) for ln in resumed[p][1:]]])
-        == serial
-    )
+    again = [r for p in sorted(resumed) for r in resumed[p]]
+    resumed_path = table(tmp_path, description, again, "resumed.parquet")[0]
+    assert resumed_path.read_bytes() == serial
+    assert content_sha256(resumed_path) == content_sha256(serial_path)

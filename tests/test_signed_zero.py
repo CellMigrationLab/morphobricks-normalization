@@ -14,6 +14,7 @@ import json
 import math
 
 import numpy as np
+import pyarrow.parquet as pq
 import pytest
 
 from morphobricks_normalization import (
@@ -46,8 +47,18 @@ def _record(histogram):
 
 
 def _rows(path):
-    with open(path, newline="", encoding="utf-8") as fh:
-        return list(csv.DictReader(fh))
+    return pq.read_table(path).to_pylist()
+
+
+def _has_negative_zero(path):
+    """Whether any cell of the table is -0.0 or the text '-0.0'."""
+    for row in _rows(path):
+        for value in row.values():
+            if value == "-0.0" or (
+                isinstance(value, float) and math.copysign(1.0, value) < 0 and value == 0
+            ):
+                return True
+    return False
 
 
 def test_float_text_canonicalises_only_the_zero_sign():
@@ -67,9 +78,8 @@ def test_a_computed_negative_zero_plane_writes_0_0(tmp_path):
     # The computed values keep their sign: no numeric algorithm changes.
     assert math.copysign(1.0, histogram.pixel_min) == -1.0
     assert math.copysign(1.0, histogram.binning_max) == -1.0
-    path = write_plane_histograms([_record(histogram)], tmp_path / "t.csv", channel_ids=["DNA"])
-    text = path.read_text(encoding="utf-8")
-    assert "-0.0" not in text
+    path = write_plane_histograms([_record(histogram)], tmp_path / "t.parquet", channel_ids=["DNA"])
+    assert not _has_negative_zero(path)
     (row,) = _rows(path)
     assert [row[column] for column in FLOAT_COLUMNS] == ["0.0"] * 4
     (back,) = read_plane_histograms(path)
@@ -87,10 +97,12 @@ def test_planes_mixing_signed_zeros_write_the_same_bytes_in_every_order(tmp_path
     for k, order in enumerate((pixels, expected, expected[::-1])):
         plane = np.asarray(order, dtype=np.float32).reshape(1, -1)
         record = _record(compute_plane_histogram(plane, 4))
-        files.append(write_plane_histograms([record], tmp_path / f"{k}.csv", channel_ids=["DNA"]))
+        files.append(
+            write_plane_histograms([record], tmp_path / f"{k}.parquet", channel_ids=["DNA"])
+        )
     data = [path.read_bytes() for path in files]
     assert data[0] == data[1] == data[2]
-    assert b"-0.0," not in data[0]
+    assert not _has_negative_zero(files[0])
 
 
 def test_tail_mean_and_std_write_0_0(tmp_path):
@@ -109,12 +121,12 @@ def test_tail_mean_and_std_write_0_0(tmp_path):
         underflow=tail,
         overflow=base.overflow,
     )
-    path = write_plane_histograms([_record(histogram)], tmp_path / "t.csv", channel_ids=["DNA"])
+    path = write_plane_histograms([_record(histogram)], tmp_path / "t.parquet", channel_ids=["DNA"])
     (row,) = _rows(path)
     assert row["Intensity_MinIntensity_DNA"] == "0.0"
-    assert row["Histogram_UnderflowMean_DNA"] == "0.0"
-    assert row["Histogram_UnderflowStd_DNA"] == "0.0"
-    assert "-0.0" not in path.read_text(encoding="utf-8")
+    for column in ("Histogram_UnderflowMean_DNA", "Histogram_UnderflowStd_DNA"):
+        assert row[column] == 0.0 and math.copysign(1.0, row[column]) == 1.0
+    assert not _has_negative_zero(path)
 
 
 def test_parameter_columns_write_0_0():
@@ -215,18 +227,19 @@ def test_numpy_negative_zero_limits_write_0_0(tmp_path, convert):
     histogram = _with_limits(convert, -0.0, 1.0)
     assert type(histogram.pixel_min) is convert
     assert math.copysign(1.0, histogram.pixel_min) == -1.0
-    path = write_plane_histograms([_record(histogram)], tmp_path / "t.csv", channel_ids=["DNA"])
+    path = write_plane_histograms([_record(histogram)], tmp_path / "t.parquet", channel_ids=["DNA"])
     (row,) = _rows(path)
     assert [row[column] for column in FLOAT_COLUMNS] == ["0.0", "1.0", "0.0", "1.0"]
-    assert "-0.0" not in path.read_text(encoding="utf-8")
+    assert not _has_negative_zero(path)
 
 
 def test_numpy_non_zero_limits_write_readable_text(tmp_path):
     # np.float64 limits were written as np.float64(0.25) before, which no reader can read;
-    # they are now written as the Python float's repr. np.float32 limits keep their str text.
+    # they are now written as the Python float's repr. np.float32 limits are written as the
+    # float64 value's repr too (schema version 6), which is the same text for these values.
     written = {}
     for convert in (np.float64, np.float32):
-        path = tmp_path / f"{convert.__name__}.csv"
+        path = tmp_path / f"{convert.__name__}.parquet"
         write_plane_histograms(
             [_record(_with_limits(convert, 0.25, 1.5))], path, channel_ids=["DNA"]
         )

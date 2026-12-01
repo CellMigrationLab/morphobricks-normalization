@@ -6,14 +6,15 @@ Means and standard deviations come from sums, so they are compared within a
 relative tolerance, never bit for bit.
 """
 
-import csv
 from fractions import Fraction
 
 import numpy as np
+import pyarrow.parquet as pq
 import pytest
 
 from morphobricks_normalization import (
     HistogramSettings,
+    PlaneHistogramsError,
     PlaneRecord,
     PooledHistogram,
     RangeCheck,
@@ -30,9 +31,9 @@ from morphobricks_normalization import (
 from morphobricks_normalization import (
     write_plane_histograms as write_table,
 )
-from morphobricks_normalization.csv_io import CsvFormatError
 from morphobricks_normalization.histogram import estimate_histogram_memory
 from morphobricks_normalization.settings import NormalizationSettings
+from table_edit import cell, edit_table
 
 ROBUST = HistogramSettings(histogram_range="robust")
 ZERO_SPREAD = "intensity spread is zero"
@@ -447,9 +448,9 @@ def robust_records():
     ]
 
 
-def test_schema_5_round_trip_keeps_the_tails(tmp_path):
+def test_schema_6_round_trip_keeps_the_tails(tmp_path):
     for k, records in enumerate(robust_records()):
-        path = write_plane_histograms(records, tmp_path / f"t{k}.csv")
+        path = write_plane_histograms(records, tmp_path / f"t{k}.parquet")
         back = read_plane_histograms(path)
         assert len(back) == len(records)
         for a, b in zip(records, back, strict=True):
@@ -457,35 +458,30 @@ def test_schema_5_round_trip_keeps_the_tails(tmp_path):
             for ha, hb in zip(a.histograms, b.histograms, strict=True):
                 assert_same_histogram(ha, hb)  # floats written in full, read back unchanged
                 assert ha.max_representative_error == hb.max_representative_error
-        with open(path, newline="", encoding="utf-8") as fh:
-            row = next(csv.DictReader(fh))
-        assert row["schema_version"] == "5"
-        assert int(row["Histogram_UnderflowCount_C0"]) == records[0].histograms[0].underflow.count
-        assert float(row["Histogram_OverflowMean_C0"]) == records[0].histograms[0].overflow.mean
-        assert float(row["Histogram_OverflowStd_C0"]) == records[0].histograms[0].overflow.std
+        row = pq.read_table(path).to_pylist()[0]
+        assert row["schema_version"] == 6
+        assert row["Histogram_UnderflowCount_C0"] == records[0].histograms[0].underflow.count
+        assert row["Histogram_OverflowMean_C0"] == records[0].histograms[0].overflow.mean
+        assert row["Histogram_OverflowStd_C0"] == records[0].histograms[0].overflow.std
 
 
 @pytest.mark.parametrize(
     "column, value",
     [
-        ("Histogram_UnderflowCount_C0", "0"),  # counts no longer add up
+        ("Histogram_UnderflowCount_C0", 0),  # counts no longer add up
         ("Histogram_BinningMin_C0", None),  # limit at the extremum, yet a tail below it
-        ("Histogram_OverflowMean_C1", "3.0"),  # moments of an empty tail
-        ("Histogram_OverflowStd_C0", "-1.0"),  # a negative spread
-        ("Histogram_OverflowStd_C0", "1e300"),  # more than half the tail's range
+        ("Histogram_OverflowMean_C1", 3.0),  # moments of an empty tail
+        ("Histogram_OverflowStd_C0", -1.0),  # a negative spread
+        ("Histogram_OverflowStd_C0", 1e300),  # more than half the tail's range
     ],
 )
 def test_inconsistent_tails_are_rejected(tmp_path, column, value):
     float_records, _ = robust_records()
-    path = write_plane_histograms(float_records, tmp_path / "t.csv")
-    with open(path, newline="", encoding="utf-8") as fh:
-        header, *rows = list(csv.reader(fh))
+    path = write_plane_histograms(float_records, tmp_path / "t.parquet")
     if value is None:
-        value = rows[0][header.index("Intensity_MinIntensity_C0")]
-    rows[0][header.index(column)] = value
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        csv.writer(fh).writerows([header, *rows])
-    with pytest.raises(CsvFormatError, match="line 2"):
+        value = cell(path, "Intensity_MinIntensity_C0")
+    edit_table(path, {column: value})
+    with pytest.raises(PlaneHistogramsError, match="row 1"):
         read_plane_histograms(path)
 
 

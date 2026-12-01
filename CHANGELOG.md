@@ -4,9 +4,75 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
-## Unreleased
+## v0.10.0 (unreleased)
+
+Minor release with a **breaking change of file format**: the plane-histogram table is
+`plane_histograms.parquet`, **schema version 6** (MorphoBricks-Spec ADR 0008, accepted
+19 November 2026; contract §1.6, §6.1, §6.2, §9.1; plan N42 amended). It opens the v0.10.0
+wave: every brick that reads the table pins this release. Only the storage changes: the bins
+stay exact and `PlaneHistogram` keeps its dense counts, so histograms, pooled statistics,
+summaries, checks and fitted numbers are bit-identical to v0.9.0 (`tools/dump_outputs.py` gives
+the same dump but for the table's own line, now its content digest).
+
+### Changed
+
+- **`plane_histograms.parquet` replaces `plane_histograms.csv`** (`OUTPUT_FILENAME`;
+  `SCHEMA_VERSION` is now the int `6`). One row per XYC plane as before; the 65,536 per-bin
+  columns per 16-bit channel give way to two list columns per channel ID,
+  `Histogram_Bins_<ID>` (`list<int32>`, the non-zero bins, strictly increasing) and
+  `Histogram_Counts_<ID>` (`list<int64>`, their counts): 16 + 13 × IDs columns whatever the
+  bin count. Fixed column types (ADR 0008 PQ2); the intensity and binning limits keep version
+  5's text. An absent channel has all 13 columns null; a measured channel with no pixel in a
+  bin has two empty lists (PQ3).
+- The writer is vectorised (`np.flatnonzero` on the dense counts, list columns from offsets)
+  and writes with a fixed profile (zstd level 3, dictionary, no statistics, page checksums, no
+  stored schema, row groups of at most 32,767 rows), atomically as before (PQ5).
+- The reader checks every rule of ADR 0008 PQ4 (types, nulls, list order, range, positivity and
+  sums, limit text, `-0.0` in a tail) and then rebuilds version 5's `PlaneRecord` and
+  `PlaneHistogram`, so every earlier check still runs. It reproduces the Spec's golden tables:
+  the 6 valid ones with their dense counts and content digests, the 36 invalid ones refused
+  with no digest (`tests/test_plane_histograms_v6.py`, the tables copied byte for byte and
+  pinned in `tests/spec_plane_histograms_v6/`).
+- **Tables of schema versions 1 to 5 are refused by their `schema_version` value**, naming
+  version 6, `plane_histograms.parquet` and the fix (recompute with the preprocessing brick).
+  A `plane_histograms.csv` is read only as far as its header and first row. There is no
+  converter and no reader of version 5 (ADR 0008 PQ7, confirmed by the owner on
+  1 December 2026).
+- `CsvFormatError` is **renamed `PlaneHistogramsError`** (still a `ValueError`), with a
+  `reason` attribute naming the rule broken. **`CsvFormatError` stays importable as the same
+  class** (from the package and from `morphobricks_normalization.csv_io`), so the calling
+  bricks that catch it keep working until they move; it will be removed in a later release.
+- Messages and file positions name rows (counted from 1) instead of CSV lines.
+- `ChannelMeasurementError` and the biological-repeat-without-statistics error name
+  `plane_histograms.parquet`.
 
 ### Added
+
+- **`pyarrow>=18` is a required dependency** (PQ8), with no upper bound. It is imported only
+  inside the functions that read or write the table: `import morphobricks_normalization`
+  leaves it unloaded (tested). A missing `pyarrow` raises `ImportError` naming the requirement.
+- `content_sha256(path)`: the table's **content digest** (PQ6), the SHA-256 of a canonical
+  serialisation of the decoded, checked table. It ignores compression, encodings, row groups,
+  statistics and the `pyarrow` version, so it is the table's identity for run manifests and
+  provenance; the file's own SHA-256 stays its integrity check. `read_with_content_sha256(path)`
+  reads, checks and digests a table once.
+- Modules `table_format` (layout, types, errors), `parquet_io` (reader, writer), `table_rows`
+  (the checks) and `content_digest`; `csv_io` is kept as an import path re-exporting them.
+
+### Migration
+
+- Runs written with version 5 are **recomputed** with the preprocessing brick (v0.10.0); a
+  `plane_histograms.csv` is refused with that fix.
+- Calling bricks: open `OUTPUT_FILENAME` (now `plane_histograms.parquet`); catch
+  `PlaneHistogramsError` (or `CsvFormatError`, the same class, until it is removed); record
+  `content_sha256` where they recorded the table's file SHA-256 as provenance; require
+  `pyarrow>=18`. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of
+  `table_header` and `channel_columns` are gone.
+- **Release gate (ADR 0008):** before tagging, run `tests/test_plane_histograms_v6.py` and a
+  cross-version round trip under `pyarrow` 18.x (the floor) and the latest `pyarrow`, and name
+  both versions in the release notes.
+
+### Added (since v0.9.0, unrelated to the table)
 
 - `ChannelScopeIncompleteError.code` is `"A_SCOPE_INCOMPLETE"` (a class attribute, as on
   `RegionMaskError`), so a calling brick reads the Spec code without parsing the message

@@ -6,7 +6,7 @@
     One field of view: all Z and T planes of one image. It was called ``image`` before
     v0.9.0.
 ``plane``
-    One plane: one Z and one T of one image (one row of ``plane_histograms.csv``).
+    One plane: one Z and one T of one image (one row of ``plane_histograms.parquet``).
 ``patch``
     The pixels of one patch, cut by the calling brick.
 

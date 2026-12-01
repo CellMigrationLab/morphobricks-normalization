@@ -417,7 +417,10 @@ Added with the project owner on 27 October 2026:
     `normalization_scale` become per-channel columns.
 36. **N42** Per-channel columns follow CellProfiler's naming,
     `<Category>_<Feature>_C<index>[_<parameter>]`, with the zero-based channel index as the
-    channel token.
+    channel token. *Amended:* the channel token is the canonical channel ID (N62); and since
+    `plane_histograms.parquet` schema version 6 (MorphoBricks-Spec ADR 0008, v0.10.0) the
+    plane-histogram table has no per-bin `_<NNNNN>` columns: each channel has two list
+    columns, `Histogram_Bins_<ID>` and `Histogram_Counts_<ID>` (contract §6.1, §6.2).
 37. **N43** All images of an experiment must have the same number of channels; a different
     count is an error (it was a warning).
 38. **N44** The MorphoBricks shared columns keep their names and format; only per-channel

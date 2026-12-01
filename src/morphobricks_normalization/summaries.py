@@ -1,4 +1,4 @@
-"""Per-image intensity summaries from ``plane_histograms.csv`` rows (contract §7.1, N38).
+"""Per-image intensity summaries from ``plane_histograms.parquet`` rows (contract §7.1, N38).
 
 One :class:`ImageSummary` per image pools all its Z and T planes, channel by
 channel, with the group statistics of contract §1.2.3: the median and the low
@@ -30,12 +30,12 @@ from typing import Any
 import numpy as np
 
 from .channels import check_channel_ids
-from .csv_io import channel_column
 from .dtypes import is_integer
 from .float_text import positive_zero
 from .pooling import NoValidPixelsError, PooledHistogram
 from .records import PlaneRecord, duplicate_planes, same_channels_per_image
 from .settings import DEFAULT_PERCENTILE
+from .table_format import channel_column
 
 SHARED_COLUMNS = (
     "source_relative_path",
@@ -71,7 +71,7 @@ class ImageSummary:
     Attributes
     ----------
     source_relative_path, condition, biological_repeat, technical_repeat
-        The image's shared columns, as in ``plane_histograms.csv``.
+        The image's shared columns, as in ``plane_histograms.parquet``.
     dtype
         Pixel type of the image.
     percentile
@@ -171,7 +171,7 @@ def summary_columns(channel_ids: Iterable[str]) -> list[str]:
     """Column names of a table of :meth:`ImageSummary.to_row` rows of these channels.
 
     ``channel_ids`` are the experiment's channel IDs (sorted here), as for the header
-    of ``plane_histograms.csv``.
+    of ``plane_histograms.parquet``.
     """
     ids = sorted(check_channel_ids(channel_ids, "summary_columns"))
     return [
@@ -183,7 +183,7 @@ def summary_columns(channel_ids: Iterable[str]) -> list[str]:
 def image_summaries(
     records: Iterable[PlaneRecord], percentile: tuple[float, float] = DEFAULT_PERCENTILE
 ) -> list[ImageSummary]:
-    """Summarize every image of ``plane_histograms.csv``, all Z and T planes pooled.
+    """Summarize every image of ``plane_histograms.parquet``, all Z and T planes pooled.
 
     Parameters
     ----------

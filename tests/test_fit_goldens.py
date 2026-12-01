@@ -8,7 +8,7 @@ option (200 fits per pixel type). The numbers were computed by that earlier code
 one, so the test fails if a change of the histograms, the pooling or the formulas moves any
 fitted parameter.
 
-Here the same pixels go through the current code (histograms, the ``plane_histograms.csv``
+Here the same pixels go through the current code (histograms, the ``plane_histograms.parquet``
 writer and reader, scope groups, ``fit``) and every parameter must equal the stored number.
 Since schema version 5 the channels are named by canonical channel ID (ADR 0003): channel ``c``
 is ``ch<c>``, whose sorted order is the index order, so the stored per-index numbers line up
@@ -67,7 +67,7 @@ def planes(name):
 
 @functools.cache
 def table_records(name, folder):
-    """Write the golden pixels as a ``plane_histograms.csv`` and read its records back."""
+    """Write the golden pixels as a ``plane_histograms.parquet`` and read its records back."""
     bin_count = golden()["datasets"][name]["bin_count"]
     by_plane = {}
     for labels, path, c, t, pixels in planes(name):
@@ -85,7 +85,7 @@ def table_records(name, folder):
         for (path, t), (labels, channels) in by_plane.items()
     ]
     table = write_plane_histograms(
-        records, Path(folder) / f"golden_{name}.csv", channel_ids=channel_ids(2)
+        records, Path(folder) / f"golden_{name}.parquet", channel_ids=channel_ids(2)
     )
     return read_plane_histograms(table)
 

@@ -182,7 +182,7 @@ class ChannelMeasurementFailure:
 
     The calling brick records one when computing a channel's histogram fails (a read
     error, an unsupported value); the plane-histogram table then cannot be written
-    (:func:`~morphobricks_normalization.csv_io.write_plane_histograms`). It is not an
+    (:func:`~morphobricks_normalization.parquet_io.write_plane_histograms`). It is not an
     absent channel (a channel the imaging unit does not list), and not an empty
     histogram (a measured channel without finite pixels, which is a measurement).
 
@@ -247,7 +247,7 @@ class ChannelMeasurementError(ValueError):
         )
         super().__init__(
             f"{len(self.failures)} channel measurement(s) failed ({listed}{more}), so "
-            "plane_histograms.csv was not written: the table holds a measured histogram for "
+            "plane_histograms.parquet was not written: the table holds a measured histogram for "
             f"every channel a plane has, and never a partial table.{stale} Fix the cause (read "
             "the failing image and channel), then run the preprocessing brick again."
         )

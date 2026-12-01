@@ -6,7 +6,8 @@ environment, and compare the printed digests (or ``diff`` the dumps).
 
 The dump covers histograms of simulated planes of every supported pixel type
 (min-max and robust range, whole planes and blocks, with range checks), the
-``plane_histograms.csv`` text written from them and the records read back,
+content digest of the ``plane_histograms.parquet`` written from them (schema version 6:
+its identity, which does not depend on the ``pyarrow`` version) and the records read back,
 pooled statistics, image summaries, intensity checks and fitted parameters for
 every method and scope. Floats are written with :meth:`float.hex`, so any
 change of a single bit changes the digest.
@@ -42,6 +43,7 @@ from morphobricks_normalization import (
     PooledHistogram,
     compute_block_histogram,
     compute_plane_histogram,
+    content_sha256,
     fit,
     histogram_with_range_check,
     image_summaries,
@@ -275,8 +277,8 @@ def experiment_lines(dtype: str, hists: list[PlaneHistogram], folder: Path) -> I
         )
         for i, h in enumerate(hists)
     ]
-    path = write_plane_histograms(records, folder / f"{dtype}.csv", channel_ids=DUMP_CHANNELS)
-    yield f"csv {dtype} sha256 {hashlib.sha256(path.read_bytes()).hexdigest()}"
+    path = write_plane_histograms(records, folder / f"{dtype}.parquet", channel_ids=DUMP_CHANNELS)
+    yield f"table {dtype} content_sha256 {content_sha256(path)}"
     back = read_plane_histograms(path)
     for record in back:
         yield f"read {record.plane_id} {histogram_text(record.histograms[0])}"
@@ -295,7 +297,7 @@ def dump_lines(folder: Path) -> Iterator[str]:
     Parameters
     ----------
     folder
-        A temporary folder for the CSV files.
+        A temporary folder for the table files.
 
     Yields
     ------

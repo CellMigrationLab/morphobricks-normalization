@@ -1,4 +1,4 @@
-"""Groups of ``plane_histograms.csv`` rows at each scope (contract §4).
+"""Groups of ``plane_histograms.parquet`` rows at each scope (contract §4).
 
 ``biological_repeat``
     One repeat group: one biological repeat in every condition, all technical
@@ -45,7 +45,7 @@ def group_key(
     Parameters
     ----------
     record
-        One ``plane_histograms.csv`` row.
+        One ``plane_histograms.parquet`` row.
     settings
         The run's settings: scope and ``per_time_point``.
     repeat_groups
@@ -70,7 +70,7 @@ def group_key(
         raise ValueError(
             "At the patch scope every patch is its own group, named "
             "'<source_relative_path>::<patch id>' by the calling brick, so the rows of "
-            "plane_histograms.csv have no patch group. Fit patch parameters from the "
+            "plane_histograms.parquet have no patch group. Fit patch parameters from the "
             "patch's own pixels."
         )
     if settings.scope == "biological_repeat":
@@ -92,7 +92,7 @@ def scope_groups(
     settings: NormalizationSettings,
     repeat_groups: RepeatGroups | None = None,
 ) -> tuple[dict[tuple, list[PlaneRecord]], list[Issue]]:
-    """Group the rows of ``plane_histograms.csv`` at the settings' scope.
+    """Group the rows of ``plane_histograms.parquet`` at the settings' scope.
 
     Every row of a group is returned, including planes the calling brick does
     not normalize (contract §4.1).
@@ -125,7 +125,7 @@ def scope_groups(
         the same repeat group (contract §4.1: one repeat per condition and group).
     """
     records = list(records)
-    duplicate_planes(records, "The rows of plane_histograms.csv")
+    duplicate_planes(records, "The rows of plane_histograms.parquet")
     if settings.scope == "biological_repeat" and repeat_groups is not None:
         pairs = {(r.condition, r.biological_repeat) for r in records}
         missing = pairs - set(repeat_groups)

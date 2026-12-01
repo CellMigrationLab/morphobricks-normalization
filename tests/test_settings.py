@@ -34,7 +34,7 @@ RGB_MESSAGE = (
     "colour channels together. Use method 'percentile'."
 )
 NO_FILE_MESSAGE = (
-    "The biological-repeat scope needs the preprocessing brick's plane_histograms.csv, which "
+    "The biological-repeat scope needs the preprocessing brick's plane_histograms.parquet, which "
     "was not given. Run the preprocessing brick on this experiment, or use the fov, plane or "
     "patch scope."
 )

@@ -17,7 +17,8 @@ MorphoBricks brick exposes under the same names (ADR 0011), built on the vendore
 Every value is checked by :class:`NormalizationSettings` when settings are loaded, updated
 or saved. The old scope word ``image`` is read as ``fov`` with a :class:`DeprecationWarning`
 and never written. The flat mapping of ``to_dict()`` (v0.8.0 and earlier) stays readable by
-:func:`load_settings`; ``to_dict`` and ``from_dict`` are deprecated and removed in v0.10.0.
+:func:`load_settings`; ``to_dict`` and ``from_dict`` were removed in v0.10.0 (deprecated in
+v0.9.0).
 
 Options that have no effect for the chosen method or scope (for example the
 percentiles of a z-score, or the pooling weight of the FOV scope) are reset to
@@ -38,7 +39,6 @@ from pathlib import Path
 from typing import Any
 
 from . import _brick_settings
-from ._version import __version__
 from .float_text import positive_zero
 from .issues import BIOLOGICAL_REPEAT_SCOPE, WARNING, Issue
 from .normalization import NORMAL_CONSISTENCY, percentile_name
@@ -211,58 +211,6 @@ class NormalizationSettings:
         common = {field.name: getattr(self, field.name) for field in fields(self)}
         common["percentile"] = [positive_zero(value) for value in self.percentile]
         return {"settings_version": _brick_settings.SETTINGS_VERSION, "common": common}
-
-    def to_dict(self) -> dict[str, Any]:
-        """JSON-compatible settings for the run configuration, without options that do not apply.
-
-        .. deprecated:: 0.9.0
-            Removed in v0.10.0. Use :meth:`to_settings` and :func:`save_settings`, which write
-            the ADR 0011 settings file every brick shares. What ``to_dict`` wrote stays
-            readable by :func:`load_settings`.
-
-        A percentile of ``-0.0`` is written ``0.0`` (#105).
-        """
-        _deprecated("NormalizationSettings.to_dict()", "to_settings() and save_settings()")
-        data: dict[str, Any] = {
-            "library_version": __version__,
-            "image_type": self.image_type,
-            "method": self.method,
-        }
-        if self.method == "percentile":
-            data["percentile"] = [positive_zero(value) for value in self.percentile]
-        if self.method == "robust_zscore":
-            data["consistency"] = self.consistency
-        data["scope"] = self.scope
-        if self.scope == "biological_repeat":
-            data["pooling"] = self.pooling
-        data["per_time_point"] = self.per_time_point
-        if self.partial_channels != "refuse":  # the user's recorded choice of a subset
-            data["partial_channels"] = self.partial_channels
-        return data
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> NormalizationSettings:
-        """Read settings written by :meth:`to_dict`; missing keys take their defaults.
-
-        .. deprecated:: 0.9.0
-            Removed in v0.10.0. Use ``NormalizationSettings(**request_parameters(
-            load_settings(data)))``: :func:`load_settings` reads this flat mapping too.
-
-        ``library_version`` is the version that wrote the settings and is not
-        checked. A missing ``scope`` is ``"fov"``, the default of the versions that wrote
-        this mapping (``"image"`` then).
-
-        Raises
-        ------
-        ValueError
-            For an unknown key, or a value the settings do not accept.
-        """
-        _deprecated(
-            "NormalizationSettings.from_dict()",
-            "NormalizationSettings(**request_parameters(load_settings(data)))",
-        )
-        settings = _brick_settings.load_settings(_from_flat(data), _defaults())
-        return cls(**request_parameters(settings))
 
 
 def check_settings(settings: NormalizationSettings, *, statistics_file: bool) -> list[Issue]:

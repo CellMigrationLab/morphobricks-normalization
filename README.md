@@ -65,7 +65,7 @@ scope = "fov"
 ```
 
 `NormalizationSettings.to_settings()` gives the mapping of existing settings for
-`save_settings`. `to_dict()` and `from_dict()` are deprecated and will be removed in v0.10.0;
+`save_settings`. `to_dict()` and `from_dict()` were removed in v0.10.0 (deprecated in v0.9.0);
 what `to_dict()` wrote stays readable by `load_settings`. Through MorphoFeature the same file
 gives the same parameters, through the same `request_parameters`.
 

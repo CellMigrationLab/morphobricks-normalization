@@ -64,7 +64,7 @@ src/morphobricks_normalization/
                     WeightedHistogram: histograms added with a weight each (Milestone 2);
                     linear_percentile: NumPy's linear interpolation (Milestone 3)
   normalization.py  NormalizationParameters (offset, scale) and the four linear methods
-  settings.py       NormalizationSettings (to_settings; to_dict/from_dict deprecated until
+  settings.py       NormalizationSettings (to_settings; to_dict/from_dict removed in
                     v0.10.0), check_settings, MethodNotAllowedError, DEFAULT_PERCENTILE, and
                     the ADR 0011 functions default_settings, load_settings, update_settings,
                     save_settings, request_parameters (N73)

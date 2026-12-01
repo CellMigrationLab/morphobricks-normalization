@@ -183,13 +183,16 @@ def test_a_flat_to_dict_mapping_stays_readable_with_its_old_meaning():
         assert brick.load_settings({"method": "zscore"})["common"]["scope"] == "fov"
 
 
-def test_to_dict_and_from_dict_are_deprecated_wrappers():
-    settings = NormalizationSettings(scope="fov")
-    with pytest.warns(DeprecationWarning, match=r"to_dict\(\) is deprecated .* v0.10.0"):
-        data = settings.to_dict()
-    assert data["scope"] == "fov"
-    with pytest.warns(DeprecationWarning, match=r"from_dict\(\) is deprecated .* v0.10.0"):
-        assert NormalizationSettings.from_dict(data) == settings
+def test_to_dict_and_from_dict_are_removed_and_their_mapping_stays_readable():
+    # Removed in v0.10.0 (deprecated in v0.9.0); what to_dict() wrote still loads.
+    assert not hasattr(NormalizationSettings, "to_dict")
+    assert not hasattr(NormalizationSettings, "from_dict")
+    flat = {"method": "minmax", "scope": "fov", "per_time_point": False}
+    with pytest.warns(DeprecationWarning, match="flat normalization settings mapping"):
+        loaded = brick.load_settings(flat)
+    assert NormalizationSettings(**brick.request_parameters(loaded)) == NormalizationSettings(
+        method="minmax", scope="fov"
+    )
 
 
 def test_the_plane_scope_groups_one_plane_and_ignores_per_time_point():

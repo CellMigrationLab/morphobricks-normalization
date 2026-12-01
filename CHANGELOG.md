@@ -41,10 +41,27 @@ the same dump but for the table's own line, now its content digest).
 - `CsvFormatError` is **renamed `PlaneHistogramsError`** (still a `ValueError`), with a
   `reason` attribute naming the rule broken. **`CsvFormatError` stays importable as the same
   class** (from the package and from `morphobricks_normalization.csv_io`), so the calling
-  bricks that catch it keep working until they move; it will be removed in a later release.
+  bricks that catch it keep working until they move (see Deprecated).
 - Messages and file positions name rows (counted from 1) instead of CSV lines.
 - `ChannelMeasurementError` and the biological-repeat-without-statistics error name
   `plane_histograms.parquet`.
+
+### Removed
+
+- **`NormalizationSettings.to_dict()` and `NormalizationSettings.from_dict()`**, deprecated in
+  v0.9.0 with this release announced (owner decision of 1 December 2026, keeping that
+  promise). Use `to_settings()` with `save_settings()`, and
+  `NormalizationSettings(**request_parameters(load_settings(data)))`. What `to_dict()` wrote
+  (the flat mapping of v0.8.0 and earlier) stays readable by `load_settings`, with a
+  `DeprecationWarning`. `HistogramSettings` and `IntensityCheckSettings` keep their
+  `to_dict()` / `from_dict()`.
+
+### Deprecated
+
+- `CsvFormatError` (now the same class as `PlaneHistogramsError`) and the
+  `morphobricks_normalization.csv_io` import path stay as aliases in v0.10.0 and are
+  **removed in the release after** CellPatcher and MorphoFeature have moved off them (owner
+  decision of 1 December 2026).
 
 ### Added
 

@@ -123,6 +123,8 @@ tools/check.py      the release gate: ruff format, pytest and the code standards
                     `--rules` runs only the standards (CI); tools/code_rules.py is the shared
                     copy (SHA-256 pinned in tests/test_code_rules.py), tools/code_rules_baseline.json
                     the shrink-only baseline taken at v0.3.3 (never add or raise an entry)
+tools/pyarrow_gate.py  the ADR 0008 release gate's cross-version round trip (write under one
+                    pyarrow, check under another; CI job pyarrow-gate)
 tools/dump_outputs.py  bit-exact dump of the outputs for valid inputs and its SHA-256, to
                     show a change leaves them unchanged (run on base and change, compare)
 ```
@@ -171,8 +173,9 @@ ADR 0008) without changing a histogram.
    `histology` (scikit-image) is imported lazily by `stain.py` alone (N67). No GPU,
    deep-learning, widget or file-format dependency beyond what the statistics file needs.
    **Release gate (ADR 0008):** before every release, the golden-table tests
-   (`tests/test_plane_histograms_v6.py`) and a cross-version round trip run under the floor
-   (the latest `pyarrow` 18.x) and the latest `pyarrow`; the release notes name both versions.
+   (`tests/test_plane_histograms_v6.py`) and a cross-version round trip
+   (`tools/pyarrow_gate.py`) run under the floor (the latest `pyarrow` 18.x) and the latest
+   `pyarrow` (CI job `pyarrow-gate`); the release notes name both versions.
 
 ## 3. How we work
 

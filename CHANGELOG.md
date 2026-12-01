@@ -68,9 +68,10 @@ the same dump but for the table's own line, now its content digest).
   `content_sha256` where they recorded the table's file SHA-256 as provenance; require
   `pyarrow>=18`. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of
   `table_header` and `channel_columns` are gone.
-- **Release gate (ADR 0008):** before tagging, run `tests/test_plane_histograms_v6.py` and a
-  cross-version round trip under `pyarrow` 18.x (the floor) and the latest `pyarrow`, and name
-  both versions in the release notes.
+- **Release gate (ADR 0008):** before tagging, run `tests/test_plane_histograms_v6.py` and the
+  cross-version round trip `tools/pyarrow_gate.py` under `pyarrow` 18.x (the floor) and the
+  latest `pyarrow` (the new CI job `pyarrow-gate` does both), and name both versions in the
+  release notes.
 
 ### Added (since v0.9.0, unrelated to the table)
 

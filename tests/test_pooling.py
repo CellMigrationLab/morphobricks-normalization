@@ -244,7 +244,7 @@ def test_tails_whose_squares_overflow_float64_give_the_exact_std(tmp_path):
     hist = compute_plane_histogram(plane, 256, settings=ROBUST)
     record = PlaneRecord("a.tif", "c", "r", "t", [hist], position_id="a", channels=["DNA"])
     (back,) = read_plane_histograms(
-        write_plane_histograms([record], tmp_path / "p.csv", channel_ids=["DNA"])
+        write_plane_histograms([record], tmp_path / "p.parquet", channel_ids=["DNA"])
     )
     pooled = PooledHistogram([back.histograms[0]])
     expected = exact_std(pooled.bin_values, pooled.bin_counts, pooled.tails)

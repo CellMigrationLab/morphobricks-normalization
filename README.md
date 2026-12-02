@@ -6,7 +6,7 @@ need, intensity checks on those statistics, and the file format that carries sta
 between bricks.
 
 - **morphobricks-preprocessing** runs this library over a dataset to write
-  `plane_histograms.csv` and to show the intensity checks in its notebook.
+  `plane_histograms.parquet` and to show the intensity checks in its notebook.
 - **CellPatcher** reads the statistics and normalizes patches with this library.
 
 The library has no widgets, notebooks or folder walking: it receives pixel arrays,
@@ -65,7 +65,7 @@ scope = "fov"
 ```
 
 `NormalizationSettings.to_settings()` gives the mapping of existing settings for
-`save_settings`. `to_dict()` and `from_dict()` are deprecated and will be removed in v0.10.0;
+`save_settings`. `to_dict()` and `from_dict()` were removed in v0.10.0 (deprecated in v0.9.0);
 what `to_dict()` wrote stays readable by `load_settings`. Through MorphoFeature the same file
 gives the same parameters, through the same `request_parameters`.
 
@@ -74,7 +74,7 @@ gives the same parameters, through the same `request_parameters`.
 Pre-alpha; the latest release is v0.9.0. The library offers:
 
 - supported pixel types, bin counts and per-plane histograms (`dtypes`, `histogram`), with a robust range and a range check;
-- plane records, `plane_histograms.csv` reading and writing and pooling of group statistics (`records`, `csv_io`, `pooling`): schema version 5 since v0.5.0, with channels named by canonical channel ID (ADR 0003; version 4 tables are refused, see the CHANGELOG migration notes);
+- plane records, `plane_histograms.parquet` reading and writing, its content digest and pooling of group statistics (`records`, `parquet_io`, `pooling`): schema version 6 since v0.10.0, a Parquet table with the non-zero bins of each channel and their counts in two list columns (MorphoBricks-Spec ADR 0008; tables of versions 1 to 5, `plane_histograms.csv`, are refused and recomputed, see the CHANGELOG migration notes), channels named by canonical channel ID (ADR 0003);
 - settings, scopes, repeat groups and `fit`, with `Parameters` (`apply`, `to_columns`, `from_columns`), for fluorescence and RGB images;
 - per-image summaries and intensity checks, returned as `Issue` warnings;
 - since v0.6.0, image-to-scalar stain presets (`stain`: H&E, picrosirius red, trichrome, colour
@@ -102,7 +102,7 @@ from morphobricks_normalization import group_name, read_plane_histograms
 
 settings = NormalizationSettings(pooling="pixels")  # scope biological_repeat, the default
 warnings = check_settings(settings, statistics_file=True)
-records = read_plane_histograms("plane_histograms.csv")
+records = read_plane_histograms("plane_histograms.parquet")
 groups, group_warnings = scope_groups(records, settings, repeat_groups=None)
 for key, rows in groups.items():
     parameters = fit(rows, settings, group=group_name(key))

@@ -5,7 +5,8 @@ A channel is named by its canonical channel ID from the confirmed experiment des
 name different stains in two imaging units (Spec fixture ``v04``), and a unit can lack a
 channel another unit has (``v05``, ``v17``). An ID follows the Spec's Token rule
 (experiment-v1 §3.2), ``^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$``; it may contain ``_``
-(``PAX_488``), so column names are never split on ``_`` (:mod:`~morphobricks_normalization.csv_io`).
+(``PAX_488``), so column names are never split on ``_``
+(:mod:`~morphobricks_normalization.table_format`).
 
 IDs are compared exactly: nothing is trimmed, re-cased or normalized (experiment-v1 §3.3).
 Which IDs exist and which channel of a file each one names is the calling brick's knowledge

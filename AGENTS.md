@@ -44,18 +44,27 @@ src/morphobricks_normalization/
                     (counts, limits, tail moments) and the pixel type of every block
   tail_moments.py   exact centred moments of a tail (count, mean, std; schema version 5)
   channels.py       canonical channel IDs (the Spec's Token rule): check_channel_id(s)
-  records.py        PlaneRecord (one plane_histograms.csv row: an XYC plane, one
+  records.py        PlaneRecord (one plane_histograms.parquet row: an XYC plane, one
                     histogram per channel; position_id and channels (IDs) required),
                     plane_id, group_records; ChannelMeasurementFailure/Error (HV3)
-  csv_io.py         write/read plane_histograms.csv schema version 5 (ADR 0003): channels
-                    in CellProfiler-style columns named by channel ID, presence column
-                    `channels`, underflow/overflow columns (atomic write, labels always text)
+  table_format.py   the layout of plane_histograms.parquet schema version 6 (Spec ADR 0008):
+                    column names and types, SCHEMA_VERSION, OUTPUT_FILENAME, the writer
+                    profile, PlaneHistogramsError (reason) and its old name CsvFormatError
+  parquet_io.py     write/read plane_histograms.parquet: vectorised writer (non-zero bins
+                    and their counts as two list columns per channel ID, atomic write),
+                    reader, content_sha256 (PQ6), the refusal of v1-v5 tables by value;
+                    imports pyarrow inside its functions only (PQ8)
+  table_rows.py     the reader's checks (PQ4; list checks with NumPy) and the rebuilt
+                    PlaneRecord/PlaneHistogram (dense counts); never imports pyarrow
+  content_digest.py the canonical serialisation and SHA-256 of a checked table (PQ6)
+  csv_io.py         the old import path, re-exporting parquet_io and table_format for the
+                    calling bricks until they move; no reader or writer of its own
   pooling.py        PooledHistogram: pooled counts, never mean-of-means, tails by
                     their means for percentiles and by their moments for mean and std;
                     WeightedHistogram: histograms added with a weight each (Milestone 2);
                     linear_percentile: NumPy's linear interpolation (Milestone 3)
   normalization.py  NormalizationParameters (offset, scale) and the four linear methods
-  settings.py       NormalizationSettings (to_settings; to_dict/from_dict deprecated until
+  settings.py       NormalizationSettings (to_settings; to_dict/from_dict removed in
                     v0.10.0), check_settings, MethodNotAllowedError, DEFAULT_PERCENTILE, and
                     the ADR 0011 functions default_settings, load_settings, update_settings,
                     save_settings, request_parameters (N73)
@@ -107,11 +116,15 @@ tests/              pytest with simulated planes (tests/simulation.py); tests/da
                     tests/test_regions.py (recorded by tests/region_parity_cases.py), and
                     histogram_v070_parity.json, the v0.7.0 histograms, representatives, bounds
                     and range checks of tests/test_histogram_parity.py (recorded by
-                    tests/histogram_parity_cases.py)
+                    tests/histogram_parity_cases.py); tests/spec_plane_histograms_v6 is the
+                    pinned byte copy of the Spec's schema 6 golden tables (6 valid, 36 invalid;
+                    PIN.toml), read by tests/test_plane_histograms_v6.py; never edit it
 tools/check.py      the release gate: ruff format, pytest and the code standards (design v0.4 §9);
                     `--rules` runs only the standards (CI); tools/code_rules.py is the shared
                     copy (SHA-256 pinned in tests/test_code_rules.py), tools/code_rules_baseline.json
                     the shrink-only baseline taken at v0.3.3 (never add or raise an entry)
+tools/pyarrow_gate.py  the ADR 0008 release gate's cross-version round trip (write under one
+                    pyarrow, check under another; CI job pyarrow-gate)
 tools/dump_outputs.py  bit-exact dump of the outputs for valid inputs and its SHA-256, to
                     show a change leaves them unchanged (run on base and change, compare)
 ```
@@ -125,7 +138,8 @@ schema version 3, per-channel parameter columns); Milestone 3 added `rgb` and
 `linear_percentile` for RGB images; Milestone 4 added `summaries` and `checks`, the
 intensity checks, and `Issue.channel`; Milestone 5 added `ranges`, the robust
 histogram range with underflow and overflow (`plane_histograms.csv` schema version 4) and the
-range check.
+range check; v0.10.0 moved the table to `plane_histograms.parquet` (schema version 6, Spec
+ADR 0008) without changing a histogram.
 
 ## 2. Rules of the repository
 
@@ -152,9 +166,16 @@ range check.
 7. **Parameters as numbers.** Parameters are numeric columns, never JSON; only the
    method's columns are written; settings are stored once per run (N21, N23).
    `from_columns(to_columns(p))` must equal `p` exactly.
-8. **Dependencies.** Required: `numpy` only; the optional extra `histology` (scikit-image) is
-   imported lazily by `stain.py` alone (N67). No GPU, deep-learning, widget or file-format
-   dependency beyond what the statistics file needs.
+8. **Dependencies.** Required: `numpy` and `pyarrow>=18` (the statistics file is Parquet since
+   schema version 6, Spec ADR 0008 PQ8; no upper bound, the release gate below), and
+   `pyarrow` is imported only inside the functions that read or write the table, so
+   `import morphobricks_normalization` never loads it (a test checks this). The optional extra
+   `histology` (scikit-image) is imported lazily by `stain.py` alone (N67). No GPU,
+   deep-learning, widget or file-format dependency beyond what the statistics file needs.
+   **Release gate (ADR 0008):** before every release, the golden-table tests
+   (`tests/test_plane_histograms_v6.py`) and a cross-version round trip
+   (`tools/pyarrow_gate.py`) run under the floor (the latest `pyarrow` 18.x) and the latest
+   `pyarrow` (CI job `pyarrow-gate`); the release notes name both versions.
 
 ## 3. How we work
 

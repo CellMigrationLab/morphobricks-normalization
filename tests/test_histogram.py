@@ -434,7 +434,7 @@ def test_64_bit_bound_survives_the_statistics_file(tmp_path):
     hist = compute_plane_histogram(plane, 256)
     record = PlaneRecord("a.tif", "c", "r", "t", [hist], position_id="a", channels=["DNA"])
     (back,) = read_plane_histograms(
-        write_plane_histograms([record], tmp_path / "p.csv", channel_ids=["DNA"])
+        write_plane_histograms([record], tmp_path / "p.parquet", channel_ids=["DNA"])
     )
     read = back.histograms[0]
     assert read.pixel_min == 2**53 + 1 and read.pixel_max == 2**53 + 4

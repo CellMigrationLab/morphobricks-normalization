@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "morphobricks-normalization"
-version = "0.9.0"
+version = "0.10.0"
 description = "MorphoBricks normalization brick: per-plane statistics, their file formats, and normalization methods for microscopy images."
 readme = "README.md"
 license = "MIT"
@@ -21,6 +21,9 @@ classifiers = [
 ]
 dependencies = [
     "numpy>=1.24",
+    # plane_histograms.parquet, schema version 6 (Spec ADR 0008 PQ8): imported only when a
+    # table is read or written. No upper bound: the release gate runs the floor and the latest.
+    "pyarrow>=18",
 ]
 
 [project.optional-dependencies]
@@ -103,6 +106,10 @@ baseline = "tools/code_rules_baseline.json"
 "morphobricks_normalization.channels" = "pure"
 "morphobricks_normalization.checks" = "pure"
 "morphobricks_normalization.csv_io" = "io"
+"morphobricks_normalization.parquet_io" = "io"
+"morphobricks_normalization.table_format" = "pure"
+"morphobricks_normalization.table_rows" = "pure"
+"morphobricks_normalization.content_digest" = "pure"
 "morphobricks_normalization.dtypes" = "pure"
 "morphobricks_normalization.fitting" = "pure"
 "morphobricks_normalization.float_text" = "pure"

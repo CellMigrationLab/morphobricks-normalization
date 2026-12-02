@@ -471,7 +471,7 @@ def test_biological_repeat_scope_needs_rows_not_pixels():
 
 
 def test_fit_refuses_inputs_it_cannot_read():
-    with pytest.raises(ValueError, match="No plane_histograms.csv rows"):
+    with pytest.raises(ValueError, match="No plane_histograms.parquet rows"):
         fit([], NormalizationSettings())
     with pytest.raises(TypeError, match="PlaneRecord"):
         fit([np.zeros(3)], NormalizationSettings())

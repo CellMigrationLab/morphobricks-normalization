@@ -1,7 +1,7 @@
 """Fit normalization parameters for one group and store them as columns (contract §2, §3, §8).
 
 :func:`fit` is the one entry point for every method and scope. It takes either
-the ``plane_histograms.csv`` rows of one group (from
+the ``plane_histograms.parquet`` rows of one group (from
 :func:`~morphobricks_normalization.scopes.scope_groups`) or the pixels of one
 image or patch, and returns :class:`Parameters`: an offset and a scale per
 channel. Pixels are turned into histograms with
@@ -107,7 +107,7 @@ def fit(
     Parameters
     ----------
     statistics
-        The ``plane_histograms.csv`` rows of one group (each row an XYC plane), or a
+        The ``plane_histograms.parquet`` rows of one group (each row an XYC plane), or a
         pixel array of one image, plane or patch (fov, plane and patch scopes only). Rows may
         have different channels (ADR 0003): a channel is pooled by its canonical channel
         ID, never by its position in the image. A channel only some rows have is refused
@@ -244,10 +244,10 @@ def _where(group: str | None, channels: tuple[str, ...], rgb: bool) -> str:
 def _records(statistics: Iterable[PlaneRecord], group: str | None) -> list[PlaneRecord]:
     records = list(statistics)
     if not records:
-        raise ValueError("No plane_histograms.csv rows were given for this group.")
+        raise ValueError("No plane_histograms.parquet rows were given for this group.")
     if not all(isinstance(record, PlaneRecord) for record in records):
         raise TypeError(
-            "fit expects the plane_histograms.csv rows of one group (PlaneRecord objects) "
+            "fit expects the plane_histograms.parquet rows of one group (PlaneRecord objects) "
             "or a pixel array."
         )
     duplicate_planes(records, f"The rows of group '{group}'" if group else "The rows of this group")

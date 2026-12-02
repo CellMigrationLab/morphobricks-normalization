@@ -1,4 +1,4 @@
-"""Per-image intensity summaries from plane_histograms.csv rows (contract §7.1, N50)."""
+"""Per-image intensity summaries from plane_histograms.parquet rows (contract §7.1, N50)."""
 
 import gc
 import re
@@ -246,7 +246,7 @@ def test_rows_have_the_contract_columns():
 def test_summaries_from_the_written_table_equal_those_from_the_records(tmp_path):
     _, records = cached_design(seed=10, n_times=2)
     path = write_plane_histograms(
-        records, tmp_path / "plane_histograms.csv", channel_ids=channel_ids(2)
+        records, tmp_path / "plane_histograms.parquet", channel_ids=channel_ids(2)
     )
     assert image_summaries(read_plane_histograms(path)) == image_summaries(records)
 

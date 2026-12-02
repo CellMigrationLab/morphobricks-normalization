@@ -10,14 +10,6 @@ modifies source images.
 from ._version import __version__
 from .channels import check_channel_id, check_channel_ids
 from .checks import IntensityCheckSettings, intensity_checks, unchecked_channels
-from .csv_io import (
-    OUTPUT_FILENAME,
-    CsvFormatError,
-    PlaneHistogramTable,
-    read_plane_histogram_table,
-    read_plane_histograms,
-    write_plane_histograms,
-)
 from .dtypes import UnsupportedDtypeError, default_bin_count
 from .fitting import ChannelScopeIncompleteError, Parameters, fit
 from .histogram import (
@@ -34,6 +26,14 @@ from .normalization import (
     percentile_range,
     robust_z_score,
     z_score,
+)
+from .parquet_io import (
+    PlaneHistogramTable,
+    content_sha256,
+    read_plane_histogram_table,
+    read_plane_histograms,
+    read_with_content_sha256,
+    write_plane_histograms,
 )
 from .pooling import (
     NoValidPixelsError,
@@ -67,6 +67,12 @@ from .summaries import (
     iter_image_summaries,
     summary_columns,
 )
+from .table_format import (
+    OUTPUT_FILENAME,
+    SCHEMA_VERSION,
+    CsvFormatError,
+    PlaneHistogramsError,
+)
 from .time_series import (
     TimeSeriesError,
     brightness_trend,
@@ -77,6 +83,7 @@ from .time_series import (
 
 __all__ = [
     "OUTPUT_FILENAME",
+    "SCHEMA_VERSION",
     "SINGLE",
     "ChannelMeasurementError",
     "ChannelMeasurementFailure",
@@ -96,6 +103,7 @@ __all__ = [
     "Parameters",
     "PlaneHistogram",
     "PlaneHistogramTable",
+    "PlaneHistogramsError",
     "PlaneRecord",
     "PooledHistogram",
     "PooledStatistics",
@@ -112,6 +120,7 @@ __all__ = [
     "check_settings",
     "compute_block_histogram",
     "compute_plane_histogram",
+    "content_sha256",
     "default_bin_count",
     "equalise_brightness",
     "fit",
@@ -131,6 +140,7 @@ __all__ = [
     "range_check_issues",
     "read_plane_histogram_table",
     "read_plane_histograms",
+    "read_with_content_sha256",
     "rgb_percentile",
     "robust_z_score",
     "scope_groups",

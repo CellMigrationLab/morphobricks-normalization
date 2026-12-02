@@ -1,0 +1,14 @@
+# The MorphoBricks-Spec commit the golden tables of ADR 0008 are copied from, byte for byte
+# (`git archive <commit> tools/plane_histograms_v6`, without its two scripts). Do not edit
+# anything in this folder: re-copy it from a new Spec commit and update the hashes below in one
+# reviewed change (tests/test_plane_histograms_v6.py checks them offline).
+repository = "https://github.com/CellMigrationLab/MorphoBricks-Spec"
+commit = "a86653ba733adf00eb64deb272bdc71f31a7b1ad"
+source = "tools/plane_histograms_v6"
+
+# `git rev-parse <commit>:tools/plane_histograms_v6/<path>`: the git tree-object ID of each
+# folder and the git blob ID of the catalogue.
+[hashes]
+"valid" = "8087bc661a686b2a5931afb41cbcd73356c59c6c"
+"invalid" = "4a4d4853ee6933c936247f35fb8d277177868021"
+"README.md" = "b363f6e45d0937016079cec8d695b6b94c88d51b"

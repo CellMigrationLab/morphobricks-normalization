@@ -4,7 +4,7 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
-## v0.10.0 (unreleased)
+## v0.10.0 (2026-12-02)
 
 Minor release with a **breaking change of file format**: the plane-histogram table is
 `plane_histograms.parquet`, **schema version 6** (MorphoBricks-Spec ADR 0008, accepted

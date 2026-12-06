@@ -25,7 +25,7 @@ import numpy as np
 from .channels import CHANNEL_ID_PATTERN, check_channel_ids
 from .float_text import float_text
 from .issues import Issue
-from .parameter_checks import check_offset_scale, check_scope
+from .parameter_checks import check_group, check_offset_scale, check_scope
 from .rgb import RGB_CHANNELS, apply_rgb, check_rgb_channels, check_rgb_selection
 from .scope_words import canonical_scope
 from .settings import SCOPES, NormalizationSettings
@@ -73,7 +73,7 @@ class Parameters:
         never written to the columns.
     group
         The ``normalization_group`` text (contract §4.1), or None when the
-        calling brick has not named the group.
+        calling brick has not named the group; the empty text is refused (#129).
     exact
         Whether every pooled histogram was exact.
     offset, scale
@@ -102,6 +102,7 @@ class Parameters:
         object.__setattr__(
             self, "scope", canonical_scope(self.scope, "The parameters", stacklevel=4)
         )
+        check_group(self.group)
         object.__setattr__(self, "offset", tuple(float(value) for value in self.offset))
         object.__setattr__(self, "scale", tuple(float(value) for value in self.scale))
         if not self.offset or len(self.offset) != len(self.scale):
@@ -424,7 +425,8 @@ def channel_axis_index(axis: int, ndim: int) -> int:
 
 
 def _text(value: Any) -> str:
-    if value is None or (isinstance(value, float) and math.isnan(value)):
+    # A NumPy float NaN (np.float32('nan')) is blank as Python NaN is (#129).
+    if value is None or (isinstance(value, float | np.floating) and math.isnan(value)):
         return ""
     return str(value)
 

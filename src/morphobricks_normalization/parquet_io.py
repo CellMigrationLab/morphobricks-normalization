@@ -22,7 +22,7 @@ table, never when the package is imported.
 from __future__ import annotations
 
 import os
-import tempfile
+import secrets
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from types import ModuleType
@@ -158,8 +158,7 @@ def write_plane_histograms(
     pa, pq = pyarrow_modules()
     table = arrow_table(records, tuple(sorted(universe)))
     path = Path(path)
-    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    os.close(handle)
+    temporary = _new_temporary(path)
     try:
         pq.write_table(table, temporary, **WRITER_PROFILE)
         os.replace(temporary, path)
@@ -167,6 +166,25 @@ def write_plane_histograms(
         Path(temporary).unlink(missing_ok=True)
         raise
     return path
+
+
+def _new_temporary(path: Path) -> str:
+    """Create an empty temporary file beside ``path`` with the umask's default mode (#129).
+
+    ``tempfile.mkstemp`` makes the file owner-only (0600), and ``os.replace`` keeps that mode,
+    so other users of a shared run folder could not read the table. Here the file is created
+    with mode 0666 and the kernel applies the process umask, as for any new file (0644 with
+    umask 022): no umask is read or changed, so nothing races with other threads.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    for _ in range(100):
+        name = path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+        try:
+            os.close(os.open(name, flags, 0o666))
+        except FileExistsError:
+            continue
+        return str(name)
+    raise FileExistsError(f"Could not create a temporary file beside {path}.")
 
 
 _LABELS = (

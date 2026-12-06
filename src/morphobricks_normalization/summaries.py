@@ -202,7 +202,8 @@ def image_summaries(
     Raises
     ------
     ValueError
-        For invalid percentiles, rows that repeat a ``plane_id``, or an image whose
+        For invalid percentiles, a source file listed under two sets of labels (as
+        :func:`iter_image_summaries`), rows that repeat a ``plane_id``, or an image whose
         planes list different channels.
     IncompatibleSummariesError
         For an image whose Z or T planes have different pixel types (issue #54).
@@ -212,8 +213,13 @@ def image_summaries(
     duplicate_planes(records, "These rows")
     same_channels_per_image(records, "These rows")
     images: dict[tuple[str, ...], list[PlaneRecord]] = {}
+    labels_of_path: dict[str, tuple[str, ...]] = {}
     for record in records:
-        images.setdefault(record.group_key("image"), []).append(record)
+        key = record.group_key("image")
+        # As iter_image_summaries (#129): one file under two sets of labels is refused.
+        if labels_of_path.setdefault(key[-1], key[:-1]) != key[:-1]:
+            _refuse_two_labels(key[-1])
+        images.setdefault(key, []).append(record)
     return [_summary(planes, (low, high)) for _, planes in sorted(images.items())]
 
 
@@ -290,15 +296,20 @@ def _stream_summaries(
             )
         seen_keys.add(key)
         if labels_of_path.setdefault(path, key[:-1]) != key[:-1]:
-            raise ValueError(
-                f"The source file {path} appears under different condition or repeat labels, "
-                "so which image its planes belong to is not defined. Correct the labels, or run "
-                "the preprocessing brick again on this experiment."
-            )
+            _refuse_two_labels(path)
         duplicate_planes(planes, "These rows")
         same_channels_per_image(planes, "These rows")
         yield _summary(planes, percentile)
         del planes
+
+
+def _refuse_two_labels(path: str) -> None:
+    """Refuse a source file whose planes carry two sets of condition or repeat labels."""
+    raise ValueError(
+        f"The source file {path} appears under different condition or repeat labels, "
+        "so which image its planes belong to is not defined. Correct the labels, or run "
+        "the preprocessing brick again on this experiment."
+    )
 
 
 def _check_one_dtype(planes: list[PlaneRecord]) -> None:

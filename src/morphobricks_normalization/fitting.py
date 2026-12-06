@@ -48,6 +48,7 @@ from .normalization import (
     robust_z_score,
     z_score,
 )
+from .parameter_checks import check_group
 from .parameters import COLUMNS, Parameters, channel_axis_index, offset_column, scale_column
 from .pooling import NoValidPixelsError, PooledHistogram, WeightedHistogram
 from .records import PlaneRecord, duplicate_planes
@@ -118,7 +119,7 @@ def fit(
         The run's settings.
     group
         The ``normalization_group`` text written with the parameters (contract
-        §4.1); also names the group in messages.
+        §4.1); also names the group in messages. The empty text is refused (#129).
     channel_axis
         For a pixel array, the axis that holds the channels; None for one
         channel.
@@ -153,6 +154,7 @@ def fit(
         a pixel array are missing or do not match it, or RGB images do not have the
         channels R, G and B of an integer type (contract §5).
     """
+    check_group(group)
     from_pixels = isinstance(statistics, np.ndarray)
     check_settings(settings, statistics_file=not from_pixels)
     rgb = settings.image_type == "rgb"

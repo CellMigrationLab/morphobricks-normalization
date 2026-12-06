@@ -36,6 +36,24 @@ def checked_number(value: object, name: str, *, positive: bool = False) -> float
     return number
 
 
+def check_group(group: object) -> None:
+    """Refuse an empty ``normalization_group`` (#129).
+
+    It is written as a blank and read back as None, so ``from_columns(to_columns(p))`` would
+    differ from ``p``.
+
+    Raises
+    ------
+    ValueError
+        ``group`` is the empty text ``""``.
+    """
+    if isinstance(group, str) and group == "":
+        raise ValueError(
+            "group is the empty text, which the parameter columns cannot tell from no group "
+            "(both are a blank normalization_group). Give the group's name, or None."
+        )
+
+
 def check_offset_scale(offset: float, scale: float, where: str) -> None:
     """Refuse an offset that is not finite, or a scale that is not finite and above zero.
 

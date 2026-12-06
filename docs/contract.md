@@ -1148,7 +1148,10 @@ file as it was.
 **Writer (PQ5).** Rows in the order given; one bin count per table; per channel
 `np.flatnonzero` of the dense counts and the counts there, the list columns built from the
 concatenated values and their offsets (no loop over bins); written to a temporary file in the
-destination folder and moved into place (`os.replace`). A fixed profile, so one environment
+destination folder and moved into place (`os.replace`). The temporary file is created with
+mode 0666 and the process umask applied by the system, so the table gets the umask's default
+mode (0644 with umask 022), readable by the other users of a shared run folder; no umask is
+read or changed (#129). A fixed profile, so one environment
 writes the same bytes for the same rows: `zstd` compression at level 3, dictionary encoding,
 no statistics, page checksums, no stored Arrow schema, and row groups of at most 32,767 rows
 (one row group up to that size), so each row group's list column fits `list`'s int32 offsets.
@@ -1227,7 +1230,8 @@ image to be contiguous in `records`; it never sorts or stages rows, and refuses 
 an image whose rows are not together, a source file under two sets of labels, repeated
 `plane_id`s and an image whose planes list different channels. Summaries come in the order the
 images first appear (the eager order for rows sorted by condition, repeat and path). Rows are only checked as images are read, so an error can follow summaries already yielded:
-a run that raised is incomplete and its output must be discarded. `image_summaries` is unchanged.
+a run that raised is incomplete and its output must be discarded. `image_summaries` refuses a
+source file under two sets of labels with the same message (#129), so the two agree.
 
 The checks below call these values `median`, `p_low`, `p_high` and `saturated_fraction`, the
 attributes of `ImageSummary` that hold one value per channel. A channel without finite pixels
@@ -1276,7 +1280,7 @@ written (N23); the settings are written once in the calling brick's run configur
 |---|---|---|
 | `normalization_method` | text | Written name (§3.1) |
 | `normalization_scope` | text | `biological_repeat`, `fov`, `plane` or `patch`; the old word `image` is read as `fov`, never written (§4.1) |
-| `normalization_group` | text | §4.1 group text |
+| `normalization_group` | text | §4.1 group text; blank for no group. The empty text is refused by `Parameters` and `fit` (#129): it would be written blank and read back as no group |
 | `normalization_exact` | `true`/`false` | `true` exactly when every pooled histogram has `max_representative_error == 0` (§1.2.4), at every scope |
 | `normalization_parameters_version` | integer | `2`: the version of these columns. Version 1, the `Normalization_Offset_C<i>` columns of normalization 0.4 and earlier, had no such column; `from_columns` refuses a row without it or of another version and asks to fit again (no conversion, ADR 0002 AR10). Read as text or as the number a table reader gives (`2`, `2.0`). |
 | `Normalization_Offset_<ID>`, `Normalization_Scale_<ID>` | number or blank | One pair per canonical channel ID (§6.1, N41; token by HV2), grouped by channel in sorted ID order. A row whose patch holds only some channels, or whose image lacks a channel of the experiment, fills the pairs of its channels and leaves the others blank. For `rgb`, the shared value in R, G and B. |
@@ -1297,6 +1301,8 @@ selects a channel; one rule for every table was chosen over an RGB exception.
   `normalization_parameters_version` is `2`. A column of the version-4 naming,
   `Normalization_Offset_C0`, is indistinguishable from the ID `C0` (a legal Token); the version
   column tells them apart, so an old row is refused, never read as channel `C0`.
+- A blank cell is empty text, `None`, or a float NaN: Python's or NumPy's (`np.float32('nan')`,
+  #129).
 - Column order within a file is the calling brick's; readers select columns by name.
 
 ### 8.3 Run level

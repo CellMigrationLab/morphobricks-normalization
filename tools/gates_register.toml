@@ -153,6 +153,12 @@ home = "morphobricks_normalization.summaries"
 what = "per-image intensity summaries, all Z and T planes pooled"
 
 [[math]]
+name = "saturated_count"
+home = "morphobricks_normalization.summaries"
+what = "the pixels of an integer histogram at or above 2**significant_bits - 1, else at the dtype maximum (#120)"
+edge_rules = "None when a bin or a robust-range tail holds the level with lower values; float histograms and bits outside 1..dtype bits refused"
+
+[[math]]
 name = "intensity_checks"
 home = "morphobricks_normalization.checks"
 what = "the warnings of contract §7.2 for a set of image summaries"

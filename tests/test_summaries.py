@@ -9,12 +9,14 @@ import pytest
 
 from morphobricks_normalization import (
     SINGLE,
+    HistogramSettings,
     IncompatibleSummariesError,
     PlaneRecord,
     compute_plane_histogram,
     image_summaries,
     iter_image_summaries,
     read_plane_histograms,
+    saturated_count,
     summary_columns,
     write_plane_histograms,
 )
@@ -361,3 +363,124 @@ def test_streaming_validates_percentiles_at_the_call():
 
 def test_streaming_no_records_no_summaries():
     assert list(iter_image_summaries([])) == []
+
+
+# --- saturated_count (issue #120) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("dtype", "bits"),
+    [
+        (dtype, bits)
+        for dtype in (np.uint8, np.uint16, np.int8, np.int16, np.uint32, np.int32)
+        for bits in (None, 1, 5, 8, 12, 16)
+        if bits is None or bits <= np.iinfo(dtype).bits
+    ],
+)
+def test_saturated_count_on_exact_histograms_is_morphorelates_count(dtype, bits):
+    """At or above 2**bits - 1 (capped at the type's maximum), else at the type's maximum."""
+    info = np.iinfo(dtype)
+    level = info.max if bits is None else min(2**bits - 1, info.max)
+    rng = np.random.default_rng(bits or 0)
+    low = max(info.min, level - 200)
+    plane = rng.integers(low, level, size=300, endpoint=True).astype(dtype)
+    plane[:7] = level
+    histogram = compute_plane_histogram(plane, 256)
+    assert histogram.is_exact
+    assert saturated_count(histogram, bits) == np.count_nonzero(plane >= level) >= 7
+
+
+def test_saturated_count_counts_values_above_the_significant_bits_level():
+    """A 12-bit camera in uint16: 4095 and anything above it are saturated."""
+    plane = np.array([0, 100, 4094, 4095, 4095, 5000, 65535], np.uint16)
+    histogram = compute_plane_histogram(plane)
+    assert saturated_count(histogram, 12) == 4
+    assert saturated_count(histogram) == saturated_count(histogram, 16) == 1
+    assert saturated_count(histogram, np.int64(12)) == 4
+
+
+def test_saturated_count_is_zero_below_the_level_whatever_the_bins():
+    plane = np.arange(0, 60000, 7).astype(np.uint16)
+    histogram = compute_plane_histogram(plane, 16)
+    assert saturated_count(histogram) == 0
+    nothing = compute_plane_histogram(np.zeros(0, np.uint16))
+    assert saturated_count(nothing) == 0
+
+
+def test_saturated_count_is_none_when_the_level_shares_a_bin():
+    plane = np.array([0, 65000, 65535, 65535], np.uint16)
+    histogram = compute_plane_histogram(plane, 16)
+    assert histogram.integer_bin_limits()[-1][0] < 65535
+    assert saturated_count(histogram) is None
+    # 4095 falls inside a bin of many values, with pixels on both sides of it.
+    plane = np.array([0, 4000, 4090, 4100, 65535], np.uint16)
+    assert saturated_count(compute_plane_histogram(plane, 16), 12) is None
+
+
+def test_saturated_count_with_robust_range_tails():
+    robust = HistogramSettings(histogram_range="robust", robust_quantiles=(1.0, 99.0))
+    # The overflow holds only 65535, one above the binning maximum: exact.
+    plane = np.concatenate([np.arange(1000, 1990), np.full(10, 65535)]).astype(np.uint16)
+    plane[:5] = 65534
+    histogram = compute_plane_histogram(plane, 64, settings=robust)
+    assert (histogram.binning_max, histogram.overflow.count) == (65534, 10)
+    assert saturated_count(histogram) == 10
+    # The overflow runs from 1990 to 65535: how many of its pixels are 65535 is unknown.
+    plane = np.concatenate([np.arange(1000, 1990), np.full(10, 65535)]).astype(np.uint16)
+    histogram = compute_plane_histogram(plane, 64, settings=robust)
+    assert histogram.binning_max < 65534 and not histogram.overflow.is_empty
+    assert saturated_count(histogram) is None
+    # Every pixel at or above the level, tails included.
+    plane = np.arange(5000, 7000).astype(np.uint16)
+    histogram = compute_plane_histogram(plane, 64, settings=robust)
+    assert histogram.has_tails
+    assert saturated_count(histogram, 12) == plane.size
+    # The level lies in the underflow, which also holds lower values.
+    plane = np.arange(1000, 3000).astype(np.uint16)
+    histogram = compute_plane_histogram(
+        plane, 64, settings=HistogramSettings(histogram_range="robust", robust_quantiles=(5, 99))
+    )
+    assert histogram.binning_min > 1023 > histogram.pixel_min
+    assert saturated_count(histogram, 10) is None
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_saturated_count_is_exact_or_none(seed):
+    """Never a guess: the count is the pixels' own count whenever it is given."""
+    rng = np.random.default_rng(seed)
+    dtype = (np.uint16, np.int16, np.uint32)[seed % 3]
+    info = np.iinfo(dtype)
+    width = int(rng.integers(2, 5000))
+    low = int(info.max) - width
+    plane = rng.integers(low, info.max, size=400, endpoint=True).astype(dtype)
+    plane[: int(rng.integers(0, 40))] = info.max
+    settings = HistogramSettings(histogram_range=("minmax", "robust")[seed % 2])
+    histogram = compute_plane_histogram(plane, int(rng.integers(2, 300)), settings=settings)
+    bits = (None, 12, 15, info.bits)[seed % 4]
+    level = info.max if bits is None else min(2**bits - 1, info.max)
+    count = saturated_count(histogram, bits)
+    assert count is None or count == np.count_nonzero(plane >= level)
+    if histogram.is_exact:
+        assert count is not None
+
+
+@pytest.mark.parametrize("bits", [0, 17, -1, True, 12.0, "12"])
+def test_saturated_count_refuses_bits_outside_the_pixel_type(bits):
+    histogram = compute_plane_histogram(np.array([1, 2, 3], np.uint16))
+    with pytest.raises(ValueError, match="significant_bits must be a whole number from 1 to 16"):
+        saturated_count(histogram, bits)
+
+
+def test_saturated_count_refuses_float_histograms():
+    histogram = compute_plane_histogram(np.array([0.0, 1.0, 2.0], np.float32), 8)
+    with pytest.raises(ValueError, match="floating-point pixels have no saturation level"):
+        saturated_count(histogram)
+
+
+def test_saturated_fraction_is_saturated_count_over_the_valid_pixels():
+    rng = np.random.default_rng(7)
+    planes = [rng.integers(0, 65535, size=(16, 16), endpoint=True).astype(np.uint16) for _ in "ab"]
+    planes[0].flat[:9] = 65535
+    (summary,) = image_summaries([record("a.tif", [p], z=z) for z, p in enumerate(planes)])
+    counts = [saturated_count(compute_plane_histogram(p)) for p in planes]
+    assert summary.saturated_fraction == (sum(counts) / 512,)

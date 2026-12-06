@@ -438,7 +438,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
 | `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote stays readable by `load_settings` (§8.3). |
-| `image_summaries`, `intensity_checks` | §7. |
+| `image_summaries`, `saturated_count`, `intensity_checks` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
@@ -1188,8 +1188,18 @@ file (N50). The columns are the shared columns `source_relative_path`,
 |---|---|
 | `Intensity_MedianIntensity_<ID>` | Median |
 | `Intensity_LowPercentile_<ID>`, `Intensity_HighPercentile_<ID>` | Default the 1st and 99.8th percentiles |
-| `Intensity_SaturatedFraction_<ID>` | Pixels equal to the type's maximum over valid pixels, for integer types whose histogram holds the maximum value in a bin of its own; blank otherwise (float images, or inexact top bins) |
+| `Intensity_SaturatedFraction_<ID>` | Pixels equal to the type's maximum over valid pixels (`saturated_count(histogram)` of each plane, below), for integer types whose histogram holds the maximum value in a bin (or robust-range tail) of its own; blank otherwise (float images, which have no saturation level, or inexact top bins) |
 | `Histogram_Exact_<ID>` | Whether every pooled histogram of the channel was exact; blank (`None`) for a channel without finite pixels, which has no statistics to be exact |
+
+`saturated_count(histogram, significant_bits=None)` (issue #120) is the number of saturated
+pixels of one integer plane's histogram: the pixels at or above `2**significant_bits - 1` (capped
+at the type's maximum) when the camera's significant bits are given (a 12-bit camera stored in
+uint16: 4095), else the pixels equal to the type's maximum, the definition of MorphoRelate's
+`raw_ranges.saturation_level` and `count_at_or_above` (MorphoRelate `a36958e`). The count is
+exact, or `None` when a bin, or a robust-range tail (§1.4), holds the level together with lower
+values; a plane whose maximum is below the level has 0. A float histogram is refused
+(`ValueError`: floating-point pixels have no saturation level), as are `significant_bits` that
+are not a whole number from 1 to the type's bits. Image summaries keep the type's maximum.
 
 `iter_image_summaries(records, percentile=(1.0, 99.8))` is the streaming form for large tables
 (issue #58): a generator that holds one image's planes at a time and yields the same

@@ -98,7 +98,7 @@ src/morphobricks_normalization/
                     (contract §3.7, N72; moved from the OpticalFlow3D Profiler)
   scalar_inputs.py  input checks of the presets: RGB with declared axes, single YX planes
   fitting.py        fit, by channel ID; scope_incomplete, its A_SCOPE_INCOMPLETE check alone (#96)
-  parameters.py     Parameters (apply, select, to_columns, from_columns with
+  parameters.py     Parameters (apply with optional clip, unapply, select, to_columns, from_columns with
                     Normalization_Offset_<ID> and Normalization_Scale_<ID>)
   summaries.py      ImageSummary, image_summaries, summary_columns: one row per image,
                     Z and T pooled, from plane_histograms.csv rows (Milestone 4)

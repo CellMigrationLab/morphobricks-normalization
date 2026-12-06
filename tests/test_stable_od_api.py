@@ -79,7 +79,7 @@ def test_check_white_returns_a_new_float64_triple():
     white = check_white(given)
     assert white.dtype == np.float64 and white.shape == (3,)
     assert white.tolist() == [255.0, 128.0, 1.0] and not np.shares_memory(white, given)
-    assert check_white((0.5, 200, 255.0)).tolist() == [0.5, 200.0, 255.0]
+    assert check_white((1.5, 200, 255.0)).tolist() == [1.5, 200.0, 255.0]
 
 
 def test_optical_density_returns_od_and_floored_fraction():

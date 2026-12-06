@@ -586,12 +586,13 @@ an unusable conversion request when planning, before it reads an image:
   nor `accepts` refused (never ignored), `polarizer` a `str` (anything else, an array, bytes or
   a list included, is refused with a `ValueError` naming its type, never compared) and one of
   `POLARIZERS`;
-- `white`: three finite values in `(0, 255]` (`custom_od` below); a masked array (even with an
+- `white`: three finite values in `[1, 255]` (`custom_od` below); a masked array (even with an
   all-false mask), and a masked value (`np.ma.masked` or a masked array) anywhere inside nested
   lists, tuples or object arrays, are refused with a `TypeError` before `np.asarray` would drop
   the mask;
 - `stain_vectors` (`custom_od`; the preset's default vectors when not given): the names, three
-  finite numbers per vector, a norm of at least 1e-6, masked values refused as for `white`, two
+  finite numbers per vector, no negative component (#129), a norm of at least 1e-6, masked
+  values refused as for `white`, two
   vectors closer than 5 degrees in either direction refused as collinear, a condition number
   above 50 refused (`custom_od` below).
 
@@ -626,16 +627,22 @@ told apart); it is `None` for every other method.
 **`custom_od`** (NumPy, no scikit-image; `optical_density.py`):
 
 - `white`: the declared background R, G, B of the 8-bit image, three finite values in
-  `(0, 255]` (`white_from_region` measures it). It is never assumed to be 255: a background
-  of 170 against 255 would be read as stain.
+  `[1, 255]` (`white_from_region` measures it). It is never assumed to be 255: a background
+  of 170 against 255 would be read as stain. A white below `FLOOR` (1) is refused (#129): pixels
+  are floored at 1, so no pixel could be that dark, and a subnormal white would make the OD
+  infinite.
 - Optical density per channel: `OD = -log10(max(I, 1) / white)`. A value of 0 has no finite
   OD and is floored at 1; `floored_fraction` is the fraction of pixels with a floored channel.
   `above_white_fraction` is the fraction of pixels brighter than `white` in at least one
   channel (negative OD there).
 - `stain_vectors`: mapping stain name -> three R, G, B OD components, any positive scale; exactly
   the preset's target and exclusion names, plus optionally `"residual"`. Missing or other names
-  are refused. Each vector is normalised to unit length (non-finite values, a wrong length or
-  a norm below 1e-6 are refused). Without `"residual"` the third row is the normalised cross
+  are refused. Each vector is normalised to unit length (non-finite values, a wrong length, a
+  negative component or a norm below 1e-6 are refused). A negative component is refused because
+  absorbance is never negative and a negated vector would flip the sign of the map (#129). The
+  norm is taken after dividing the vector by a power of two near its largest component, which is
+  exact, so a vector of any positive scale (1e300 included) gives the same unit vector, bit for
+  bit, as the vector at scale 1 would by its own division. Without `"residual"` the third row is the normalised cross
   product of the first two (as scikit-image completes `rgb_from_bpx`; `rgb_from_hed` has an explicit
   DAB third row instead).
 - Rows of `M`: target, exclusion, residual. Two vectors closer than 5 degrees (either
@@ -650,7 +657,9 @@ told apart); it is `None` for every other method.
   checked by `check_region`, §3.5), the mean OD over the region normalised to unit length (the
   TWOMBLI approach: the user labels the matrix stain and the nuclear stain; the background gives
   `white`). A region `check_region` refuses (`MASK_REGION_INVALID`), a region holding a pixel
-  with a channel at 0, or a mean OD norm below 0.01 (background-like), is refused. Empty regions
+  with a channel at 0, a mean OD norm below 0.01 (background-like), or a mean OD with a negative
+  component (the region is brighter than the declared white in that channel; the vector would be
+  refused as a stain vector, #129), is refused. Empty regions
   are refused together, naming every one in mapping order: "The regions {names} are empty
   (empty_region): no stain vector can be estimated from them, so nothing is converted. Label at
   least one pixel of each stain." (`{names}` a Python list, for example `['psr']`). It returns a
@@ -862,8 +871,8 @@ contract of §3.4 and returns the image as `(Y, X, 3)`.
 **`optical_density.check_white(white: object) -> np.ndarray`** checks a declared white.
 
 - `white`: the background R, G, B of the 8-bit image, in 8-bit grey levels: any array-like of three
-  integer or float numbers (a list, a tuple, a NumPy array), each finite and in `(0, 255]`
-  (`optical_density.WHITE_MAX = 255.0`). It is never assumed: `(255, 255, 255)` must be passed
+  integer or float numbers (a list, a tuple, a NumPy array), each finite and in `[1, 255]`
+  (`optical_density.FLOOR = 1.0`, `optical_density.WHITE_MAX = 255.0`). It is never assumed: `(255, 255, 255)` must be passed
   explicitly. Booleans, text and other dtypes are refused, not converted.
 - Returns a **new** float64 array of shape `(3,)` holding the same values; the input is not
   modified.
@@ -875,6 +884,7 @@ contract of §3.4 and returns the image as `(Y, X, 3)`.
   | a ragged sequence NumPy cannot make an array of | `ValueError` | NumPy's own message from `np.asarray` |
   | not three numbers: a shape other than `(3,)`, or a dtype that is not integer or float (`None`, bool, text, object) | `ValueError` | `white must be three numbers (the background R, G, B of the 8-bit image); got {white!r}.` |
   | a value that is NaN, infinite, 0 or below, or above 255 | `ValueError` | `Each value of white must be finite and in (0, 255]; got {values}. Measure it on background, for example with white_from_region.` (`{values}` the float64 values as a tuple) |
+  | a value in `(0, 1)`, below `FLOOR` (#129) | `ValueError` | `Each value of white must be at least 1, the floor pixels are raised to before the logarithm; got {values}. Measure it on background, for example with white_from_region.` |
 
 **`optical_density.optical_density(rgb: np.ndarray, white: np.ndarray) -> tuple[np.ndarray,
 float]`** returns a **pair** `(od, floored_fraction)`, never the array alone; callers unpack it.

@@ -46,10 +46,30 @@ def object_values(*items):
     return values
 
 
+# #129 (owner decision of 6 December 2026): a stain vector with a negative component is refused
+# before the angle check, as absorbance cannot be negative; v0.6.0 refused this case as collinear.
+REFUSED_SINCE_129 = {
+    "collinear opposite sign": (
+        ValueError,
+        "Stain vector 'counterstain' has a negative optical density (-0.996917333733128, "
+        "-0.07845909572784494, 0.0): absorbance cannot be negative. Give the stain's optical "
+        "densities (all >= 0); a vector estimated from a region brighter than the declared "
+        "white needs a brighter white.",
+    ),
+}
+
+
 def v060_refusal(name):
-    """The v0.6.0 refusal of REFUSALS[name] as ``(exception type, full message)``."""
+    """The refusal of REFUSALS[name] as ``(exception type, full message)``: v0.6.0's, or #129's."""
+    if name in REFUSED_SINCE_129:
+        return REFUSED_SINCE_129[name]
     expected = V060["refusals"][name]
     return {"ValueError": ValueError, "TypeError": TypeError}[expected["type"]], expected["message"]
+
+
+def test_the_refusals_changed_by_129_were_collinear_in_v060():
+    for name in REFUSED_SINCE_129:
+        assert "collinear" in V060["refusals"][name]["message"]
 
 
 def test_the_frozen_table_covers_every_case():

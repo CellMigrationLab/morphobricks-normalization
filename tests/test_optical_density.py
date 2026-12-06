@@ -113,7 +113,8 @@ def test_vectors_are_normalised_and_scale_free():
         ({"t": PSR, "e": (0.5, 0.5)}, "three numbers"),
         ({"t": PSR, "e": ("a", "b", "c")}, "three numbers"),
         ({"t": PSR, "e": np.multiply(PSR, 2.0)}, "collinear"),
-        ({"t": PSR, "e": np.multiply(PSR, -1.0)}, "collinear"),
+        ({"t": PSR, "e": np.multiply(PSR, -1.0)}, "negative optical density"),
+        ({"t": PSR, "e": (0.65, -0.01, 0.29)}, "negative optical density"),
         ({"t": (1.0, 0.0, 0.0), "e": (1.0, 0.07, 0.0)}, "4.00 degrees"),
         ({"t": PSR, "e": COUNTERSTAIN, "residual": PSR}, "collinear"),
     ],
@@ -159,7 +160,7 @@ def test_white_of_wrong_shape_or_type_is_refused(white):
 
 
 def test_white_accepts_255_and_fractions():
-    assert od.check_white([255, 0.5, 170]).tolist() == [255.0, 0.5, 170.0]
+    assert od.check_white([255, 1.5, 170]).tolist() == [255.0, 1.5, 170.0]
 
 
 def test_region_white_is_the_background_median():
@@ -245,3 +246,44 @@ def test_an_empty_region_vector_is_undefined_not_refused():
 def test_eosin_dab_hematoxylin_are_well_conditioned():
     matrix = od.stain_matrix(three(), "eosin", "hematoxylin")
     assert matrix.condition < 10
+
+
+@pytest.mark.parametrize("factor", [1e-3, 1.0, 1e150, 1e300, 1e308])
+def test_any_positive_scale_gives_the_same_unit_matrix(factor):
+    # #129: the norm is taken after an exact division by a power of two, so a huge vector does
+    # not overflow (it was refused as "ill-conditioned (condition number nan)").
+    plain = od.stain_matrix({"t": PSR, "e": COUNTERSTAIN}, "t", "e")
+    scaled = od.stain_matrix(
+        {"t": np.multiply(PSR, factor), "e": np.multiply(COUNTERSTAIN, factor)}, "t", "e"
+    )
+    np.testing.assert_allclose(scaled.array(), plain.array(), rtol=0, atol=1e-15)
+    if factor == 1.0:
+        assert scaled == plain
+
+
+def test_the_unit_vector_keeps_its_bits():
+    # Dividing by a power of two first changes no bit of the unit vector.
+    for values in (PSR, COUNTERSTAIN, DAB, (0.07, 0.99, 0.11), (3.0, 1e-9, 0.5)):
+        vector = np.array(values, dtype=np.float64)
+        assert od._unit_vector("t", values).tolist() == (vector / np.linalg.norm(vector)).tolist()
+
+
+@pytest.mark.parametrize("white", [(5e-324, 240, 240), (0.5, 0.5, 0.5), (240, 0.999, 240)])
+def test_a_white_below_the_floor_is_refused(white):
+    # #129: pixels are floored at 1, so a white below 1 gives a non-finite or meaningless map.
+    with pytest.raises(ValueError, match="at least 1"):
+        od.check_white(white)
+
+
+def test_a_white_of_one_is_accepted():
+    assert od.check_white((1, 1.0, 255)).tolist() == [1.0, 1.0, 255.0]
+
+
+def test_a_region_brighter_than_the_white_is_refused():
+    # #129: its mean optical density is negative in a channel; absorbance cannot be negative.
+    rgb = np.full((2, 2, 3), 250, np.uint8)
+    rgb[0, :] = (250, 200, 245)
+    white = od.check_white((220, 230, 220))
+    region = np.array([[1, 1], [0, 0]], bool)
+    with pytest.raises(ValueError, match="negative mean optical density"):
+        od.region_vectors(rgb, white, {"psr": region})

@@ -28,6 +28,7 @@ SATURATED_IMAGE = "saturated_image"
 NO_INTENSITY_SPREAD = "no_intensity_spread"
 # Intensity checks that could not be made (contract §7.2, severity INFO, owner decision of
 # 6 December 2026): silence is never read as a check passed.
+IMAGE_OUTLIER_NOT_ASSESSABLE = "image_outlier_not_assessable"
 REPEAT_SHIFT_NOT_ASSESSABLE = "repeat_shift_not_assessable"
 SATURATION_NOT_ASSESSABLE = "saturation_not_assessable"
 # Channels whose intensities could not be checked (issue #57); not among the four of §7.2.

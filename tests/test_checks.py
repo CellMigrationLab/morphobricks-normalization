@@ -84,13 +84,29 @@ def test_groups_below_min_images_are_skipped():
     )
 
 
-def test_a_zero_robust_deviation_skips_the_comparison():
+def test_a_zero_spread_is_said_not_assessable_instead_of_silent():
+    """Issue #22: five identical images and one at twice their intensity."""
     rng = np.random.default_rng(1)
     same = image(80, rng)
     design = {("control", "rep1"): [same] * 5 + [image(160, rng)]}
     summaries = summaries_of(design)
     assert len({s.median[0] for s in summaries[:5]}) == 1
-    assert warnings_of(intensity_checks(summaries)) == []
+    issues = intensity_checks(summaries)
+    assert warnings_of(issues) == []
+    odd = (path("control", "rep1", 5),)
+    assert (
+        found(issues, "image_outlier_not_assessable")
+        == [("image_outlier_not_assessable", odd, "C0")] * 2
+    )
+    median, high = issues[:2]
+    assert median.severity == "info" and median.action
+    assert median.message == (
+        "Condition 'control', biological repeat 'rep1', channel C0: whether 1 of its 6 images is "
+        "an outlier in their median intensity cannot be assessed (zero spread): for each, the "
+        "other images all have the same value (median absolute deviation and standard deviation "
+        "both 0), so there is no spread to measure a distance in."
+    )
+    assert "in their 99.8th percentile cannot be assessed" in high.message
 
 
 def test_saturated_images():
@@ -204,9 +220,14 @@ def direct_checks(summaries, settings):
     def beyond(value, others):
         reference = np.median(others)
         deviation = NORMAL_CONSISTENCY * np.median(np.abs(np.subtract(others, reference)))
-        return deviation > 0 and abs(value - reference) / deviation > settings.outlier_limit
+        if not deviation > 0:  # issue #22: the SD where the MAD is 0, else not assessable
+            deviation = np.std(others, ddof=1) if len(others) > 1 else 0.0
+        if deviation == 0:
+            return "zero"
+        return abs(value - reference) / deviation > settings.outlier_limit
 
     outliers, shifts, saturated, spread = [], [], [], []
+    image_notes = {}
     for s in summaries:
         group = [
             o
@@ -216,14 +237,35 @@ def direct_checks(summaries, settings):
         for c in range(2):
             for statistic, order in (("median", 0), ("p_high", 1)):
                 others = [getattr(o, statistic)[c] for o in group if o is not s]
-                if len(group) >= settings.min_images and beyond(getattr(s, statistic)[c], others):
+                if len(group) < settings.min_images:
+                    continue
+                result = beyond(getattr(s, statistic)[c], others)
+                if result == "zero":
+                    key = (s.condition, s.biological_repeat, c, order)
+                    image_notes.setdefault(key, []).append(s.source_relative_path)
+                elif result:
                     outliers.append(((s.source_relative_path, c, order), s.source_relative_path, c))
             if s.saturated_fraction[c] > settings.saturation_limit:
                 saturated.append(("saturated_image", (s.source_relative_path,), c))
             if s.p_low[c] == s.p_high[c]:
                 spread.append(("no_intensity_spread", (s.source_relative_path,), c))
     outliers = [("image_intensity_outlier", (p,), c) for _, p, c in sorted(outliers)]
-    notes = []
+    notes = [
+        ("image_outlier_not_assessable", tuple(paths), c)
+        for (_, _, c, _), paths in sorted(image_notes.items())
+    ]
+    repeat_shifts, repeat_notes = direct_repeats(summaries, settings)
+    shifts += repeat_shifts
+    notes += repeat_notes
+    shifts = [("repeat_intensity_shift", (item,), c) for item, c in sorted(shifts)]
+    return [
+        (code, items, f"C{c}") for code, items, c in outliers + shifts + saturated + spread + notes
+    ]
+
+
+def direct_repeats(summaries, settings):
+    """The repeat check of contract §7.2 written out: ``(shifts, notes)``."""
+    shifts, notes = [], []
     for condition in ("a", "b"):
         repeats = sorted({s.biological_repeat for s in summaries if s.condition == condition})
         for c in range(2):
@@ -247,15 +289,15 @@ def direct_checks(summaries, settings):
             centre = np.median(values)
             mad = NORMAL_CONSISTENCY * np.median(np.abs(values - centre))
             scale = mad if mad > 0 else np.std(values, ddof=1)
+            if scale == 0:
+                notes.append(("repeat_shift_not_assessable", items, c))
+                continue
             for item, out in zip(
                 items, np.abs(values - centre) > settings.outlier_limit * scale, strict=True
             ):
                 if out:
                     shifts.append((item, c))
-    shifts = [("repeat_intensity_shift", (item,), c) for item, c in sorted(shifts)]
-    return [
-        (code, items, f"C{c}") for code, items, c in outliers + shifts + saturated + spread + notes
-    ]
+    return shifts, notes
 
 
 def test_settings_defaults_and_round_trip():

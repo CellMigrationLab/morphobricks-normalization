@@ -1224,7 +1224,11 @@ differences between conditions are never reported. A channel is compared only am
 images that have it (by ID); an image without it is neither compared nor counted. `settings` is an `IntensityCheckSettings`
 with the limits below (N51), stored by the calling brick with `to_dict()` and read back with
 `from_dict()`; None uses the defaults. A robust deviation is `MAD × 1.482602218505602` of the
-values compared with, around their median (`numpy.median`).
+values compared with, around their median (`numpy.median`), and the standard deviation (`ddof=1`)
+of the same values where that MAD is 0 (the detector rule below; issue #22, owner decision of 6
+December 2026). Where the standard deviation is 0 too (every value compared with is the same),
+no scale is invented: the comparison is said not assessable (below), never skipped in silence
+and never fired. Where the MAD is above 0 the outlier check is bit for bit what it was.
 
 | Code | Fires when | Setting, default |
 |---|---|---|
@@ -1239,10 +1243,9 @@ never left silent, so that no warning is not read as a check passed (owner decis
 
 | Code | Said when | Where |
 |---|---|---|
-| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
+| `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have the same value (MAD and SD 0, issue #22); `items` lists such images | One per condition, biological repeat, channel and statistic |
+| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has the same value (zero spread, issue #22); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
-
-A zero robust deviation (identical values) skips the comparison rather than firing.
 
 The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of
 6 December 2026, issue #21; normalization does not import MorphoCoverage, which is downstream of
@@ -1415,7 +1418,7 @@ Returned as `Issue` objects; processing continues and the calling brick reports 
 | `channel_partially_present` | With `partial_channels="planes_with_channel"` only: a fitted channel that only some planes of the group have (ADR 0003); its parameters come from those planes, as selected, the others are listed in `items` and `channel` names it. Without that choice the fit is refused (§9.1) |
 | `patches_discarded` | Patches without spread or finite pixels, listed in one warning with a suggested scope |
 | The four codes of §7.2 | Intensity checks |
-| `repeat_shift_not_assessable`, `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
+| `image_outlier_not_assessable`, `repeat_shift_not_assessable`, `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
 | `channel_without_finite_pixels` | An image channel without finite pixels, which the intensity checks cannot check (§7.1, `unchecked_channels`) |
 | `narrow_histogram_range` | A channel's central range covers fewer than `min_central_bins` bins in some planes (§1.4); reported by the preprocessing brick only |
 

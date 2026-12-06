@@ -16,7 +16,8 @@ objects alone:
 
 Images are compared only within one condition, so a treatment effect is never
 reported. "Far" is measured in robust deviations, ``MAD × 1.482602218505602``
-of the values compared with, around their median (:func:`_robust_sd`). An image
+of the values compared with, around their median, and their standard deviation
+(``ddof=1``) where the MAD is 0 (:func:`_robust_sd`, issue #22). An image
 is compared with the other images of its group, and a group with fewer than
 ``min_images`` images is skipped (N53). The repeat check mirrors MorphoCoverage's
 rules (commit 3173588; owner decision of 6 December 2026): the biological repeat
@@ -31,9 +32,12 @@ group value (N52).
 A check that cannot be made is said so, as an ``"info"`` issue, never left
 silent (owner decision of 6 December 2026):
 
+``image_outlier_not_assessable``
+    The other images of a group all have the same value (MAD and SD 0), so an
+    image cannot be judged; no scale is invented (issue #22).
 ``repeat_shift_not_assessable``
     Fewer than ``MIN_REPEATS`` biological repeats of a condition have the
-    channel, so no repeat is judged.
+    channel, or all have the same value, so no repeat is judged.
 ``saturation_not_assessable``
     An integer image's saturated fraction is unknown because the pixel type's
     maximum shares a bin with lower values (issue #112). Float images have no
@@ -47,9 +51,23 @@ image without the channel is neither compared nor counted.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from typing import NamedTuple
 
 import numpy as np
 
+from .check_texts import (
+    OUTLIER_ACTION,
+    SATURATED_ACTION,
+    SATURATION_UNKNOWN_ACTION,
+    SHIFT_ACTION,
+    SPREAD_ACTION,
+    UNASSESSED_ACTION,
+    few_repeats,
+    number_text,
+    ordinal,
+    zero_spread_images,
+    zero_spread_repeats,
+)
 from .dtypes import is_integer
 from .intensity_settings import IntensityCheckSettings
 from .issues import (
@@ -58,7 +76,6 @@ from .issues import (
     INFO,
     NO_INTENSITY_SPREAD,
     REPEAT_INTENSITY_SHIFT,
-    REPEAT_SHIFT_NOT_ASSESSABLE,
     SATURATED_IMAGE,
     SATURATION_NOT_ASSESSABLE,
     WARNING,
@@ -71,44 +88,6 @@ from .summaries import ImageSummary, IncompatibleSummariesError
 # one of the two others sets the spread. MorphoCoverage's INFLUENCE_MIN_FIELDS (commit 3173588,
 # retrospective/inspection.py), mirrored here (owner decision of 6 December 2026).
 MIN_REPEATS = 4
-
-_OUTLIER_ACTION = (
-    "Look at the image: an image far from the others of its biological repeat may be out of "
-    "focus, contain debris or bubbles, or have been acquired with other settings. If it is "
-    "faulty, remove it from the experiment and run the preprocessing brick again; if the "
-    "difference is real, no action is needed."
-)
-_SHIFT_ACTION = (
-    "Check whether this biological repeat was prepared or acquired differently from the others "
-    "(staining, exposure, laser power, microscope settings). Normalizing at the biological-"
-    "repeat scope removes intensity differences between repeats; if the repeat cannot be "
-    "compared with the others, exclude it. If the difference is expected, no action is needed."
-)
-_FEW_REPEATS_ACTION = (
-    f"No action is needed to continue. The biological repeats of a condition are compared once "
-    f"at least {MIN_REPEATS} of them have the channel; until then, compare the repeats' image "
-    "summaries by eye, and acquire more biological repeats if the repeats must be checked."
-)
-_SATURATED_ACTION = (
-    "Saturated pixels have lost their true intensity, so intensities in those regions are "
-    "underestimated. Check the exposure, gain or laser power, and consider excluding the image "
-    "or its saturated regions from intensity measurements."
-)
-_UNASSESSED_ACTION = (
-    "Check the image: this channel is empty or holds only NaN or infinite values, so it was not "
-    "checked and cannot be normalized from its own pixels. Exclude the image, or fix the channel "
-    "in the source data and run the preprocessing brick again."
-)
-_SATURATION_UNKNOWN_ACTION = (
-    "No action is needed to continue. To have saturation checked, compute the histograms with "
-    "one bin per value (exact histograms: the default for 8- and 16-bit images; for wider pixel "
-    "types, planes whose range of values fits in the bin count, with the min-max range), or "
-    "check the image's pixels at the type's maximum directly."
-)
-_SPREAD_ACTION = (
-    "Check whether the channel is empty or the image is blank. Exclude the image, or normalize "
-    "it at the biological-repeat scope, which pools it with the other images of its repeat."
-)
 
 
 def intensity_checks(
@@ -130,19 +109,22 @@ def intensity_checks(
         One per finding, in this order: image outliers, repeat shifts, saturated
         images, images without spread; each sorted by condition, biological
         repeat, image and channel. Then the ``"info"`` issues of the checks that
-        could not be made, in the same order: conditions and channels with too few
-        biological repeats, then images of unknown saturation.
+        could not be made, in the same order: images and repeats whose comparison has
+        zero spread, conditions and channels with too few biological repeats, then
+        images of unknown saturation.
         Empty when nothing is found and every check could be made.
     """
     settings = IntensityCheckSettings() if settings is None else settings
     summaries = sorted(summaries, key=_order)
     _check_same_percentiles(summaries)
+    outliers, outlier_notes = _image_outliers(summaries, settings)
     shifts, shift_notes = _repeat_shifts(summaries, settings)
     return [
-        *_image_outliers(summaries, settings),
+        *outliers,
         *shifts,
         *_saturated_images(summaries, settings),
         *_no_spread(summaries),
+        *outlier_notes,
         *shift_notes,
         *_saturation_not_assessable(summaries),
     ]
@@ -176,7 +158,7 @@ def unchecked_channels(summaries: Iterable[ImageSummary]) -> list[Issue]:
             f"Image {summary.source_relative_path}, channel {channel}: it has no finite pixels "
             "(every value is NaN or infinite), so its intensities were not checked.",
             items=(summary.source_relative_path,),
-            action=_UNASSESSED_ACTION,
+            action=UNASSESSED_ACTION,
             channel=channel,
         )
         for summary in sorted(summaries, key=_order)
@@ -185,18 +167,21 @@ def unchecked_channels(summaries: Iterable[ImageSummary]) -> list[Issue]:
     ]
 
 
-def _image_outliers(summaries: list[ImageSummary], settings: IntensityCheckSettings) -> list[Issue]:
-    """Return an ``image_intensity_outlier`` warning per image, channel and statistic far off.
+def _image_outliers(
+    summaries: list[ImageSummary], settings: IntensityCheckSettings
+) -> tuple[list[Issue], list[Issue]]:
+    """Return the ``image_intensity_outlier`` warnings and ``image_outlier_not_assessable`` notes.
 
     Per condition and biological repeat, each image is compared with the other images that have
-    the channel.
+    the channel. Images whose others all have one value are named in one note per group,
+    channel and statistic (issue #22).
     """
     groups: dict[tuple[str, str], list[ImageSummary]] = {}
     for summary in summaries:
         groups.setdefault((summary.condition, summary.biological_repeat), []).append(summary)
-    found = []
+    found, notes = [], []
     for (condition, repeat), members in groups.items():
-        high = f"{_ordinal(members[0].percentile[1])} percentile"
+        high = f"{ordinal(members[0].percentile[1])} percentile"
         for channel in _channel_ids(members):
             for order, (statistic, name) in enumerate(
                 (("median", "median intensity"), ("p_high", high))
@@ -209,32 +194,53 @@ def _image_outliers(summaries: list[ImageSummary], settings: IntensityCheckSetti
                 if len(present) < settings.min_images:
                     continue
                 values = [value for _, value in present]
+                where = (condition, repeat, channel, name, len(values))
+                unassessed = []
                 for (summary, value), comparison in zip(
                     present, _leave_one_out(values, settings.outlier_limit), strict=True
                 ):
-                    if comparison is None:
-                        continue
-                    reference, deviation, distance = comparison
-                    message = (
-                        f"Image {summary.source_relative_path}, channel {channel}: its {name} "
-                        f"{_text(value)} is {distance:.3g} robust deviations from "
-                        f"{_text(reference)}, the median of the other {len(values) - 1} images of "
-                        f"condition '{condition}', biological repeat '{repeat}' (robust "
-                        f"deviation {_text(deviation)}; limit {settings.outlier_limit:g})."
-                    )
-                    issue = Issue(
-                        WARNING,
-                        IMAGE_INTENSITY_OUTLIER,
-                        message,
-                        items=(summary.source_relative_path,),
-                        action=_OUTLIER_ACTION,
-                        channel=channel,
-                    )
-                    found.append(((summary.source_relative_path, channel, order), issue))
+                    if comparison == _ZERO_SPREAD:
+                        unassessed.append(summary.source_relative_path)
+                    elif comparison is not None:
+                        issue = _outlier(summary, value, comparison, where, settings)
+                        found.append(((summary.source_relative_path, channel, order), issue))
+                if unassessed:
+                    notes.append(zero_spread_images(where, unassessed))
     # Within a group, every finding of one image together, channel by channel.
     keys = {s.source_relative_path: i for i, s in enumerate(summaries)}
     found.sort(key=lambda item: (keys[item[0][0]], *item[0][1:]))
-    return [issue for _, issue in found]
+    return [issue for _, issue in found], notes
+
+
+def _outlier(
+    summary: ImageSummary,
+    value: float,
+    comparison: _Beyond,
+    where: tuple[str, str, str, str, int],
+    settings: IntensityCheckSettings,
+) -> Issue:
+    """Return the ``image_intensity_outlier`` warning of one image, channel and statistic."""
+    condition, repeat, channel, name, n = where
+    scale = (
+        ", the standard deviation of the others, since their median absolute deviation is 0"
+        if comparison.from_sd
+        else ""
+    )
+    message = (
+        f"Image {summary.source_relative_path}, channel {channel}: its {name} "
+        f"{number_text(value)} is {comparison.distance:.3g} robust deviations from "
+        f"{number_text(comparison.reference)}, the median of the other {n - 1} images of "
+        f"condition '{condition}', biological repeat '{repeat}' (robust "
+        f"deviation {number_text(comparison.deviation)}{scale}; limit {settings.outlier_limit:g})."
+    )
+    return Issue(
+        WARNING,
+        IMAGE_INTENSITY_OUTLIER,
+        message,
+        items=(summary.source_relative_path,),
+        action=OUTLIER_ACTION,
+        channel=channel,
+    )
 
 
 def _repeat_shifts(
@@ -266,11 +272,14 @@ def _repeat_shifts(
             if not values:
                 continue  # No image of the condition has finite pixels in it: unchecked_channels.
             if len(values) < MIN_REPEATS:
-                notes.append(_few_repeats(condition, channel, list(values)))
+                notes.append(few_repeats(condition, channel, list(values), MIN_REPEATS))
                 continue
             array = np.array([value for value, _ in values.values()])
             typical = float(np.median(array))
             deviation, from_sd = _robust_sd(array)
+            if deviation == 0:
+                notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
+                continue
             stands_out = np.abs(array - typical) > settings.outlier_limit * deviation
             for (repeat, (value, n)), flagged in zip(values.items(), stands_out, strict=True):
                 if not flagged:
@@ -283,41 +292,25 @@ def _repeat_shifts(
                 )
                 message = (
                     f"Biological repeat '{repeat}' of condition '{condition}', channel {channel}: "
-                    f"the mean of its {n} image medians, {_text(value)}, is "
+                    f"the mean of its {n} image medians, {number_text(value)}, is "
                     f"{abs(value - typical) / deviation:.3g} robust deviations from "
-                    f"{_text(typical)}, the median of the {len(values)} biological repeats of "
+                    f"{number_text(typical)}, the median of the {len(values)} biological "
+                    "repeats of "
                     f"'{condition}' with this channel, each the mean of its image medians (robust "
-                    f"deviation {_text(deviation)}{scale}; limit {settings.outlier_limit:g})."
+                    f"deviation {number_text(deviation)}{scale}; limit {settings.outlier_limit:g})."
                 )
                 issue = Issue(
                     WARNING,
                     REPEAT_INTENSITY_SHIFT,
                     message,
                     items=(f"{condition}/{repeat}",),
-                    action=_SHIFT_ACTION,
+                    action=SHIFT_ACTION,
                     channel=channel,
                 )
                 issues.append(((order, list(repeats).index(repeat), channel), issue))
     # Condition by condition, repeat by repeat, then channel by channel.
     issues.sort(key=lambda item: item[0])
     return [issue for _, issue in issues], notes
-
-
-def _few_repeats(condition: str, channel: str, repeats: list[str]) -> Issue:
-    """Return the note that a condition has fewer than ``MIN_REPEATS`` repeats with ``channel``."""
-    n = len(repeats)
-    return Issue(
-        INFO,
-        REPEAT_SHIFT_NOT_ASSESSABLE,
-        f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
-        f"cannot be assessed (fewer than {MIN_REPEATS} biological repeats): only {n} biological "
-        f"repeat{'s' if n != 1 else ''} of the condition {'have' if n != 1 else 'has'} this "
-        "channel. The biological repeat is the unit of replication; the images of one repeat "
-        "do not count as repeats.",
-        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
-        action=_FEW_REPEATS_ACTION,
-        channel=channel,
-    )
 
 
 def _saturated_images(
@@ -336,7 +329,7 @@ def _saturated_images(
             f"{100 * settings.saturation_limit:g} %."
         )
 
-    return _image_channel_issues(summaries, WARNING, SATURATED_IMAGE, _SATURATED_ACTION, describe)
+    return _image_channel_issues(summaries, WARNING, SATURATED_IMAGE, SATURATED_ACTION, describe)
 
 
 def _no_spread(summaries: list[ImageSummary]) -> list[Issue]:
@@ -346,14 +339,15 @@ def _no_spread(summaries: list[ImageSummary]) -> list[Issue]:
         p_low = summary.p_low[k]
         if p_low is None or p_low != summary.p_high[k]:
             return None
-        low, high = (_ordinal(q) for q in summary.percentile)
+        low, high = (ordinal(q) for q in summary.percentile)
         return (
             f"Image {summary.source_relative_path}, channel {summary.channels[k]}: its {low} and "
-            f"{high} percentiles are both {_text(p_low)}, so this channel has no intensity spread "
+            f"{high} percentiles are both {number_text(p_low)}, so this channel has no "
+            "intensity spread "
             "and cannot be normalized at the fov scope with a percentile method."
         )
 
-    return _image_channel_issues(summaries, WARNING, NO_INTENSITY_SPREAD, _SPREAD_ACTION, describe)
+    return _image_channel_issues(summaries, WARNING, NO_INTENSITY_SPREAD, SPREAD_ACTION, describe)
 
 
 def _saturation_not_assessable(summaries: list[ImageSummary]) -> list[Issue]:
@@ -378,7 +372,7 @@ def _saturation_not_assessable(summaries: list[ImageSummary]) -> list[Issue]:
         )
 
     return _image_channel_issues(
-        summaries, INFO, SATURATION_NOT_ASSESSABLE, _SATURATION_UNKNOWN_ACTION, describe
+        summaries, INFO, SATURATION_NOT_ASSESSABLE, SATURATION_UNKNOWN_ACTION, describe
     )
 
 
@@ -425,36 +419,50 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     return (float(np.std(values, ddof=1)) if values.size > 1 else 0.0), True
 
 
-def _compare(value: float, others: list[float], limit: float) -> tuple[float, float, float] | None:
-    """Return ``(reference, robust deviation, distance)`` if ``value`` is beyond ``limit``.
+# A comparison whose robust deviation is 0: every value compared with is the same (issue #22).
+_ZERO_SPREAD = "zero spread"
 
-    None when it is within the limit, or the robust deviation is zero.
+
+class _Beyond(NamedTuple):
+    """A value beyond the limit: the reference, the robust deviation, the distance in it."""
+
+    reference: float
+    deviation: float
+    distance: float
+    from_sd: bool  # the SD stood in for a MAD of 0 (:func:`_robust_sd`)
+
+
+def _compare(value: float, others: list[float], limit: float) -> _Beyond | str | None:
+    """Return :class:`_Beyond` if ``value`` is more than ``limit`` robust deviations off.
 
     The reference is the median of ``others`` and the robust deviation their
-    MAD around it times ``NORMAL_CONSISTENCY``.
+    :func:`_robust_sd` (the SD where their MAD is 0, issue #22). ``_ZERO_SPREAD`` when that
+    is 0 too (all others equal): no distance can be measured, and no scale is invented. None
+    when ``value`` is within the limit, or the deviation is not a number.
     """
     values = np.asarray(others, dtype=np.float64)
-    reference = float(np.median(values))
-    return _beyond(value, reference, float(np.median(np.abs(values - reference))), limit)
+    return _beyond(value, float(np.median(values)), *_robust_sd(values), limit)
 
 
 def _beyond(
-    value: float, reference: float, absolute_deviation: float, limit: float
-) -> tuple[float, float, float] | None:
-    """:func:`_compare`'s result from the median and the MAD of the others."""
-    deviation = NORMAL_CONSISTENCY * absolute_deviation
+    value: float, reference: float, deviation: float, from_sd: bool, limit: float
+) -> _Beyond | str | None:
+    """:func:`_compare`'s result from the median and the robust deviation of the others."""
+    if deviation == 0:
+        return _ZERO_SPREAD
     if not deviation > 0:
         return None
     distance = abs(value - reference) / deviation
-    return (reference, deviation, distance) if distance > limit else None
+    return _Beyond(reference, deviation, distance, from_sd) if distance > limit else None
 
 
-def _leave_one_out(values: list[float], limit: float) -> list[tuple[float, float, float] | None]:
+def _leave_one_out(values: list[float], limit: float) -> list[_Beyond | str | None]:
     """:func:`_compare` of every value with all the others, in O(N log N) (issue #24).
 
     Each value's reference and MAD are read from the sorted values (and the sorted
     absolute deviations) with that value left out: the same elements and the same
     float operations as ``np.median`` of the others, so the result is identical.
+    Where that MAD is 0, the others' SD is computed directly (:func:`_robust_sd`).
     Values that are not all finite, or that hold -0.0 (``np.median`` may return
     either zero), take the direct route.
     """
@@ -469,10 +477,13 @@ def _leave_one_out(values: list[float], limit: float) -> list[tuple[float, float
     for centre in np.unique(reference):
         members = np.flatnonzero(reference == centre)
         absolute_deviation[members] = _medians_without(np.abs(array - centre), members)
-    return [
-        _beyond(value, float(reference[i]), float(absolute_deviation[i]), limit)
-        for i, value in enumerate(values)
-    ]
+    found = []
+    for i, value in enumerate(values):
+        deviation, from_sd = NORMAL_CONSISTENCY * float(absolute_deviation[i]), False
+        if not deviation > 0:
+            deviation, from_sd = _robust_sd(np.delete(array, i))
+        found.append(_beyond(value, float(reference[i]), deviation, from_sd, limit))
+    return found
 
 
 def _medians_without(values: np.ndarray, left_out: np.ndarray) -> np.ndarray:
@@ -528,18 +539,3 @@ def _order(summary: ImageSummary) -> tuple[str, ...]:
         summary.technical_repeat,
         summary.source_relative_path,
     )
-
-
-def _ordinal(q: float) -> str:
-    # "1st", "2nd", "99.8th": a suffix after the last digit of whole numbers only.
-    text = f"{q:g}"
-    if not text.isdigit():
-        return f"{text}th"
-    number = int(text)
-    if number % 100 in (11, 12, 13):
-        return f"{text}th"
-    return text + {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
-
-
-def _text(value: float) -> str:
-    return f"{value:.6g}"

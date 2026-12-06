@@ -178,8 +178,8 @@ edge_rules = "fewer than MIN_REPEATS repeats with the channel: not judged, one i
 [[math]]
 name = "_compare"
 home = "morphobricks_normalization.checks"
-what = "distance from the median of the others in robust deviations (MAD x NORMAL_CONSISTENCY)"
-edge_rules = "None when within the limit or when the robust deviation is zero"
+what = "distance from the median of the others in robust deviations (_robust_sd: MAD x NORMAL_CONSISTENCY, the SD where the MAD is 0)"
+edge_rules = "None when within the limit; zero spread (all others equal) is reported as not assessable, never given a scale (#22)"
 
 # Time series (contract §3.7)
 [[math]]

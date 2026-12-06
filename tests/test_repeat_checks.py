@@ -125,6 +125,9 @@ def test_repeats_without_the_channel_are_not_counted():
         for r, channels in (("r1", 2), ("r2", 2), ("r3", 2), ("r4", 1))
         for i in range(2)
     ]
+    summaries = [
+        replace(s, median=(10.0 + int(s.biological_repeat[1]), *s.median[1:])) for s in summaries
+    ]
     issues = intensity_checks(summaries)
     assert found(issues) == [few_repeats("c", ["r1", "r2", "r3"], "C1")]
 
@@ -201,3 +204,49 @@ def test_a_channel_without_finite_pixels_has_no_saturation_note():
     summary = replace(direct_summary("a.tif", 1), median=(None,), p_low=(None,), p_high=(None,))
     summary = replace(summary, saturated_fraction=(None,), exact=(None,))
     assert intensity_checks([summary]) == []  # nor a repeat note: no repeat has a median
+
+
+def test_image_outlier_check_falls_back_to_the_sd_where_the_mad_is_zero():
+    """Issue #22: the others mostly tied (MAD 0), one image far off: judged with their SD."""
+    levels = [10.0] * 5 + [11.0, 100.0]
+    summaries = [
+        replace(direct_summary(f"img_{i}.tif", 1), median=(v,), p_high=(v + 5,))
+        for i, v in enumerate(levels)
+    ]
+    issues = intensity_checks(summaries)
+    assert found(warnings_of(issues)) == [("image_intensity_outlier", ("img_6.tif",), "C0")] * 2
+    sd = np.std(levels[:6], ddof=1)
+    assert (
+        f"is {90 / sd:.3g} robust deviations from 10, the median of the other 6 images of "
+        f"condition 'c', biological repeat 'r' (robust deviation {sd:.6g}, the standard "
+        "deviation of the others, since their median absolute deviation is 0; limit 3)."
+    ) in issues[0].message
+    # Every image could be judged: no note but the repeat one (one repeat).
+    assert found(issues, "image_outlier_not_assessable") == []
+
+
+def test_mad_above_zero_keeps_the_mad_message():
+    levels = [10.0, 10.5, 11.0, 11.5, 12.0, 40.0]
+    summaries = [
+        replace(direct_summary(f"img_{i}.tif", 1), median=(v,), p_high=(v + 5,))
+        for i, v in enumerate(levels)
+    ]
+    issue = warnings_of(intensity_checks(summaries))[0]
+    assert issue.code == "image_intensity_outlier"
+    deviation = 1.482602218505602 * 0.5  # the MAD of 10 to 12 around 11
+    assert issue.message.endswith(f"(robust deviation {deviation:.6g}; limit 3).")
+
+
+def test_repeats_with_one_value_are_said_not_assessable():
+    """Issue #22: every repeat has the same value, so the SD is 0 too."""
+    issues = intensity_checks(repeats_of([10.0] * 5))
+    assert found(issues) == [
+        ("repeat_shift_not_assessable", tuple(f"c/r{k:02d}" for k in range(5)), "C0")
+    ]
+    assert issues[0].severity == "info"
+    assert issues[0].message == (
+        "Condition 'c', channel C0: whether a biological repeat is shifted cannot be assessed "
+        "(zero spread): the 5 biological repeats with this channel all have the value 10 (the "
+        "mean of their image medians), so there is no spread to measure a shift in (median "
+        "absolute deviation and standard deviation both 0)."
+    )

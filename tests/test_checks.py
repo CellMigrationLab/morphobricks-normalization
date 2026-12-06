@@ -452,3 +452,66 @@ def test_leave_one_out_equals_comparing_each_image_with_the_others(seed: int) ->
             checks._compare(v, values[:i] + values[i + 1 :], limit) for i, v in enumerate(values)
         ]
         assert repr(checks._leave_one_out(values, limit)) == repr(direct)
+
+
+# --- saturation that cannot be assessed (issue #112) ------------------------------------------
+
+
+def _records(planes, bin_count=None, condition="control", repeat="rep1"):
+    return [
+        PlaneRecord(
+            f"{condition}/{repeat}/img_{i:02d}.tif",
+            condition,
+            repeat,
+            SINGLE,
+            [compute_plane_histogram(p, bin_count)],
+            position_id="p",
+            channels=("C0",),
+        )
+        for i, p in enumerate(planes)
+    ]
+
+
+def test_unknown_saturation_of_an_integer_image_is_said_not_assessable():
+    """80 pixels at 0, 20 at the uint32 maximum: 20 % saturated, but its bin holds 65,536 values."""
+    plane = np.zeros(100, np.uint32)
+    plane[80:] = np.iinfo(np.uint32).max
+    exact = np.zeros(100, np.uint16)
+    exact[95:] = 65535
+    summaries = image_summaries(_records([plane]) + _records([exact], repeat="rep2"))
+    assert summaries[0].saturated_fraction == (None,)
+    issues = intensity_checks(summaries)
+    unknown = [i for i in issues if i.code == "saturation_not_assessable"]
+    assert found(unknown) == [("saturation_not_assessable", ("control/rep1/img_00.tif",), "C0")]
+    (note,) = unknown
+    assert note.severity == "info" and note.action
+    assert note.message == (
+        "Image control/rep1/img_00.tif, channel C0: saturation cannot be assessed from this "
+        "histogram, because the maximum of its pixel type, 4294967295 (uint32), shares a bin (or "
+        "a robust-range tail) with lower values, so how many pixels are at it is not known. "
+        "Exact histograms (one bin per value) make it assessable."
+    )
+    # The exact uint16 image is assessed: 5 % saturated, a warning, and no note.
+    assert found(issues, "saturated_image") == [
+        ("saturated_image", ("control/rep2/img_00.tif",), "C0")
+    ]
+    # Notes come after every warning.
+    assert issues[-1] is note
+
+
+def test_assessed_saturation_and_float_images_have_no_note():
+    rng = np.random.default_rng(8)
+    below = rng.integers(0, 60000, size=(16, 16)).astype(np.uint16)  # coarse bins, no maximum
+    floats = rng.normal(100, 5, size=(16, 16)).astype(np.float32)
+    summaries = image_summaries(_records([below], bin_count=64))
+    assert summaries[0].saturated_fraction == (0.0,)
+    assert intensity_checks(summaries) == []
+    summaries = image_summaries(_records([floats], bin_count=64))
+    assert summaries[0].saturated_fraction == (None,)
+    assert found(intensity_checks(summaries), "saturation_not_assessable") == []
+
+
+def test_a_channel_without_finite_pixels_has_no_saturation_note():
+    summary = replace(_direct("a.tif", 1), median=(None,), p_low=(None,), p_high=(None,))
+    summary = replace(summary, saturated_fraction=(None,), exact=(None,))
+    assert intensity_checks([summary]) == []

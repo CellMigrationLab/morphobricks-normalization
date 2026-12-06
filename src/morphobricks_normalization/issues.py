@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 WARNING = "warning"
+# A check that could not be made, said so rather than left silent (contract §7.2); never a finding.
+INFO = "info"
 
 # Warning codes of contract §9.2 produced in Milestone 2.
 BIOLOGICAL_REPEAT_SCOPE = "biological_repeat_scope"
@@ -24,6 +26,9 @@ IMAGE_INTENSITY_OUTLIER = "image_intensity_outlier"
 REPEAT_INTENSITY_SHIFT = "repeat_intensity_shift"
 SATURATED_IMAGE = "saturated_image"
 NO_INTENSITY_SPREAD = "no_intensity_spread"
+# Intensity checks that could not be made (contract §7.2, severity INFO, owner decision of
+# 6 December 2026): silence is never read as a check passed.
+SATURATION_NOT_ASSESSABLE = "saturation_not_assessable"
 # Channels whose intensities could not be checked (issue #57); not among the four of §7.2.
 CHANNEL_WITHOUT_FINITE_PIXELS = "channel_without_finite_pixels"
 
@@ -33,12 +38,13 @@ NARROW_HISTOGRAM_RANGE = "narrow_histogram_range"
 
 @dataclass(frozen=True)
 class Issue:
-    """One warning for the calling brick to report.
+    """One warning or note for the calling brick to report.
 
     Attributes
     ----------
     severity
-        ``"warning"``: processing continues.
+        ``"warning"``: processing continues. ``"info"``: a check that could not be made
+        (contract §7.2), so that its silence is not read as a check passed.
     code
         Stable identifier of the situation (contract §9.2), for filtering and tests.
     message

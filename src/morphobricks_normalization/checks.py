@@ -23,6 +23,14 @@ fewer than ``min_images`` values is skipped (N53). Each finding is one
 the channel by its canonical ID (also in ``Issue.channel``), the value and the
 group value (N52).
 
+A check that cannot be made is said so, as an ``"info"`` issue, never left
+silent (owner decision of 6 December 2026):
+
+``saturation_not_assessable``
+    An integer image's saturated fraction is unknown because the pixel type's
+    maximum shares a bin with lower values (issue #112). Float images have no
+    saturation level and get no note.
+
 Images may have different channels (ADR 0003): a channel is compared only among
 the images that have it, by channel ID, never by position in the image, and an
 image without the channel is neither compared nor counted.
@@ -30,20 +38,23 @@ image without the channel is neither compared nor counted.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from ._version import __version__
+from .dtypes import is_integer
 from .float_text import positive_zero
 from .issues import (
     CHANNEL_WITHOUT_FINITE_PIXELS,
     IMAGE_INTENSITY_OUTLIER,
+    INFO,
     NO_INTENSITY_SPREAD,
     REPEAT_INTENSITY_SHIFT,
     SATURATED_IMAGE,
+    SATURATION_NOT_ASSESSABLE,
     WARNING,
     Issue,
 )
@@ -74,6 +85,12 @@ _UNASSESSED_ACTION = (
     "Check the image: this channel is empty or holds only NaN or infinite values, so it was not "
     "checked and cannot be normalized from its own pixels. Exclude the image, or fix the channel "
     "in the source data and run the preprocessing brick again."
+)
+_SATURATION_UNKNOWN_ACTION = (
+    "No action is needed to continue. To have saturation checked, compute the histograms with "
+    "one bin per value (exact histograms: the default for 8- and 16-bit images; for wider pixel "
+    "types, planes whose range of values fits in the bin count, with the min-max range), or "
+    "check the image's pixels at the type's maximum directly."
 )
 _SPREAD_ACTION = (
     "Check whether the channel is empty or the image is blank. Exclude the image, or normalize "
@@ -180,7 +197,9 @@ def intensity_checks(
     list of Issue
         One per finding, in this order: image outliers, repeat shifts, saturated
         images, images without spread; each sorted by condition, biological
-        repeat, image and channel. Empty when nothing is found.
+        repeat, image and channel. Then the ``"info"`` issues of the checks that
+        could not be made, in the same order: images of unknown saturation.
+        Empty when nothing is found and every check could be made.
     """
     settings = IntensityCheckSettings() if settings is None else settings
     summaries = sorted(summaries, key=_order)
@@ -190,6 +209,7 @@ def intensity_checks(
         *_repeat_shifts(summaries, settings),
         *_saturated_images(summaries, settings),
         *_no_spread(summaries),
+        *_saturation_not_assessable(summaries),
     ]
 
 
@@ -338,56 +358,86 @@ def _repeat_shifts(summaries: list[ImageSummary], settings: IntensityCheckSettin
 def _saturated_images(
     summaries: list[ImageSummary], settings: IntensityCheckSettings
 ) -> list[Issue]:
-    issues = []
-    for summary in summaries:
-        for channel, fraction in zip(summary.channels, summary.saturated_fraction, strict=True):
-            if fraction is None or not fraction > settings.saturation_limit:
-                continue
-            top = np.iinfo(summary.dtype).max
-            message = (
-                f"Image {summary.source_relative_path}, channel {channel}: {100 * fraction:.3g} % "
-                f"of its pixels are at the maximum of its pixel type, {top} ({summary.dtype}), "
-                f"above the limit of {100 * settings.saturation_limit:g} %."
-            )
-            issues.append(
-                Issue(
-                    WARNING,
-                    SATURATED_IMAGE,
-                    message,
-                    items=(summary.source_relative_path,),
-                    action=_SATURATED_ACTION,
-                    channel=channel,
-                )
-            )
-    return issues
+    """Return a ``saturated_image`` warning per image channel above ``saturation_limit``."""
+
+    def describe(summary: ImageSummary, k: int) -> str | None:
+        fraction = summary.saturated_fraction[k]
+        if fraction is None or not fraction > settings.saturation_limit:
+            return None
+        return (
+            f"Image {summary.source_relative_path}, channel {summary.channels[k]}: "
+            f"{100 * fraction:.3g} % of its pixels are at the maximum of its pixel type, "
+            f"{np.iinfo(summary.dtype).max} ({summary.dtype}), above the limit of "
+            f"{100 * settings.saturation_limit:g} %."
+        )
+
+    return _image_channel_issues(summaries, WARNING, SATURATED_IMAGE, _SATURATED_ACTION, describe)
 
 
 def _no_spread(summaries: list[ImageSummary]) -> list[Issue]:
     """Return a ``no_intensity_spread`` warning per image channel whose percentiles are equal."""
-    issues = []
-    for summary in summaries:
+
+    def describe(summary: ImageSummary, k: int) -> str | None:
+        p_low = summary.p_low[k]
+        if p_low is None or p_low != summary.p_high[k]:
+            return None
         low, high = (_ordinal(q) for q in summary.percentile)
-        for channel, p_low, p_high in zip(
-            summary.channels, summary.p_low, summary.p_high, strict=True
-        ):
-            if p_low is None or p_low != p_high:
-                continue
-            message = (
-                f"Image {summary.source_relative_path}, channel {channel}: its {low} and {high} "
-                f"percentiles are both {_text(p_low)}, so this channel has no intensity spread "
-                "and cannot be normalized at the fov scope with a percentile method."
-            )
-            issues.append(
-                Issue(
-                    WARNING,
-                    NO_INTENSITY_SPREAD,
-                    message,
-                    items=(summary.source_relative_path,),
-                    action=_SPREAD_ACTION,
-                    channel=channel,
-                )
-            )
-    return issues
+        return (
+            f"Image {summary.source_relative_path}, channel {summary.channels[k]}: its {low} and "
+            f"{high} percentiles are both {_text(p_low)}, so this channel has no intensity spread "
+            "and cannot be normalized at the fov scope with a percentile method."
+        )
+
+    return _image_channel_issues(summaries, WARNING, NO_INTENSITY_SPREAD, _SPREAD_ACTION, describe)
+
+
+def _saturation_not_assessable(summaries: list[ImageSummary]) -> list[Issue]:
+    """Return a ``saturation_not_assessable`` note per integer image channel of unknown saturation.
+
+    The saturated fraction of an integer image is None when its maximum shares a bin with
+    lower values (issue #112); a channel without finite pixels is named by
+    :func:`unchecked_channels` instead, and float images have no saturation level.
+    """
+
+    def describe(summary: ImageSummary, k: int) -> str | None:
+        if not is_integer(summary.dtype) or summary.median[k] is None:
+            return None
+        if summary.saturated_fraction[k] is not None:
+            return None
+        return (
+            f"Image {summary.source_relative_path}, channel {summary.channels[k]}: saturation "
+            "cannot be assessed from this histogram, because the maximum of its pixel type, "
+            f"{np.iinfo(summary.dtype).max} ({summary.dtype}), shares a bin (or a robust-range "
+            "tail) with lower values, so how many pixels are at it is not known. Exact "
+            "histograms (one bin per value) make it assessable."
+        )
+
+    return _image_channel_issues(
+        summaries, INFO, SATURATION_NOT_ASSESSABLE, _SATURATION_UNKNOWN_ACTION, describe
+    )
+
+
+def _image_channel_issues(
+    summaries: list[ImageSummary],
+    severity: str,
+    code: str,
+    action: str,
+    describe: Callable[[ImageSummary, int], str | None],
+) -> list[Issue]:
+    """Return one issue per image and channel index ``k`` that ``describe`` gives a message for."""
+    return [
+        Issue(
+            severity,
+            code,
+            message,
+            items=(summary.source_relative_path,),
+            action=action,
+            channel=channel,
+        )
+        for summary in summaries
+        for k, channel in enumerate(summary.channels)
+        if (message := describe(summary, k)) is not None
+    ]
 
 
 def _compare(value: float, others: list[float], limit: float) -> tuple[float, float, float] | None:

@@ -402,7 +402,7 @@ dependency, imported only when a table is read or written (PQ8).
 | Source statistics | Pooled plane histograms of a group (§1.2), or pixel arrays from which the library computes the same statistics | Not stored by the library |
 | `RepeatGroups` | Mapping from `(condition, biological_repeat)` to the repeat group's label (§4.2), built by the calling brick from `experiment_design.csv` | Not stored by the library |
 | `Parameters` | Offset and scale per channel of one group, with the canonical channel IDs they belong to (`channels`, N46 as amended by HV2) (§8) | Per-row columns (N21, N23) |
-| `Issue` | Severity, code, message, affected items, suggested action, and for the intensity checks the channel (`channel`, N52) | Reported by the calling brick |
+| `Issue` | Severity (`"warning"`, or `"info"` for a check that could not be made, §7.2), code, message, affected items, suggested action, and for the intensity checks the channel (`channel`, N52) | Reported by the calling brick |
 | `ImageSummary` | Intensity summary of one image, all Z and T planes pooled per channel (§7.1) | Not stored by the library (N50) |
 | `IntensityCheckSettings` | The limits of the intensity checks (§7.2) | Run configuration of the calling brick |
 
@@ -1215,7 +1215,7 @@ attributes of `ImageSummary` that hold one value per channel. A channel without 
 has blank values and is not checked; `unchecked_channels(summaries)` returns one
 `channel_without_finite_pixels` warning per such image and channel (`Issue.channel` set), so
 that a calling brick can show that the channel was not checked rather than healthy. It is
-separate from `intensity_checks`, whose four codes are unchanged.
+separate from `intensity_checks`, whose four warning codes are unchanged.
 
 ### 7.2 Checks
 
@@ -1232,6 +1232,14 @@ values compared with, around their median (`numpy.median`).
 | `repeat_intensity_shift` | In one condition and channel, the median of a biological repeat's image `median` values is more than `outlier_limit` robust deviations of the other repeats' image medians away from their median | `outlier_limit` 3.0; needs at least two biological repeats in the condition, and at least `min_images` images in the other repeats together (N53) |
 | `saturated_image` | `saturated_fraction` above `saturation_limit` in a channel | `saturation_limit` 0.01 |
 | `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
+
+A check that cannot be made is said so, as an `Issue` of severity `"info"` after every warning,
+never left silent, so that no warning is not read as a check passed (owner decision of 6 December
+2026):
+
+| Code | Said when | Where |
+|---|---|---|
+| `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
 A zero robust deviation (identical values) skips the comparison rather than firing. With two
 biological repeats, each is compared with the other, so a shift may be reported for both.
@@ -1394,6 +1402,7 @@ Returned as `Issue` objects; processing continues and the calling brick reports 
 | `channel_partially_present` | With `partial_channels="planes_with_channel"` only: a fitted channel that only some planes of the group have (ADR 0003); its parameters come from those planes, as selected, the others are listed in `items` and `channel` names it. Without that choice the fit is refused (§9.1) |
 | `patches_discarded` | Patches without spread or finite pixels, listed in one warning with a suggested scope |
 | The four codes of §7.2 | Intensity checks |
+| `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
 | `channel_without_finite_pixels` | An image channel without finite pixels, which the intensity checks cannot check (§7.1, `unchecked_channels`) |
 | `narrow_histogram_range` | A channel's central range covers fewer than `min_central_bins` bins in some planes (§1.4); reported by the preprocessing brick only |
 

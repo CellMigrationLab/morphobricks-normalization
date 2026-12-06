@@ -20,6 +20,7 @@ from morphobricks_normalization.pooling import (
     DEFAULT_PERCENTILES,
     WeightedHistogram,
     _linear_percentile,
+    _merge,
 )
 from morphobricks_normalization.ranges import HistogramSettings
 from simulation import direct_stats, make_records, simulate_experiment
@@ -252,3 +253,34 @@ def test_tails_whose_squares_overflow_float64_give_the_exact_std(tmp_path):
     assert pooled.std == pytest.approx(np.std(plane / 1e150) * 1e150, rel=1e-6)
     parameters = fit([back], NormalizationSettings(method="zscore", scope="fov"), group="a")
     assert parameters.scale[0] == pooled.std
+
+
+def _merge_by_sorting(values, counts):
+    # The route _merge takes for any values: np.unique, then exact integer sums.
+    merged, inverse = np.unique(np.concatenate(values), return_inverse=True)
+    total = np.zeros(merged.size, dtype=np.int64)
+    np.add.at(total, inverse.ravel(), np.concatenate(counts))
+    return merged, total
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_merging_by_table_equals_merging_by_sorting(seed):
+    # Issue #34: whole-number values go through a table, without sorting; the arrays are the
+    # same, bytes and dtypes, as sorting every value (also when a part has -0.0 or fractions,
+    # which take the sorting route).
+    rng = np.random.default_rng(seed)
+    values, counts = [], []
+    for _ in range(int(rng.integers(1, 6))):
+        scale = (1, 10, 1e6, 2**40)[seed % 4]
+        part = rng.normal(size=int(rng.integers(1, 30))) * scale
+        part = np.unique(np.round(part, seed % 3 - 1))
+        if seed % 7 == 0:
+            part = np.where(part == 0, -0.0, part)
+        values.append(part.astype(np.float64))
+        counts.append(rng.integers(1, 2**56, size=part.size))
+        if seed % 5 == 0:
+            values.append(np.array([], np.float64))
+            counts.append(np.array([], np.int64))
+    expected_arrays = _merge_by_sorting(values, counts)
+    for got, expected in zip(_merge(values, counts), expected_arrays, strict=True):
+        assert got.dtype == expected.dtype and got.tobytes() == expected.tobytes()

@@ -133,8 +133,9 @@ def write_plane_histograms(
     ValueError
         If there are no records, two records have the same ``plane_id``, their bin
         counts differ, ``channel_ids`` is not a list of distinct channel IDs, a record
-        has a channel that is not in ``channel_ids``, or the planes of one image list
-        different channels.
+        has a channel that is not in ``channel_ids``, the planes of one image list
+        different channels, or a plane's label is not text, its ``position_id`` is blank
+        or a coordinate is above the ``int64`` limit; nothing is written then.
     ImportError
         If ``pyarrow`` is not installed.
     """
@@ -150,6 +151,7 @@ def write_plane_histograms(
         raise ValueError(
             f"All planes in one table must use the same bin count; found {sorted(bin_counts)}."
         )
+    _check_plane_labels(records)
     check_universe(records, set(universe))
     duplicate_planes(records, "The planes to write")
     same_channels_per_image(records, "The planes to write")
@@ -165,6 +167,40 @@ def write_plane_histograms(
         Path(temporary).unlink(missing_ok=True)
         raise
     return path
+
+
+_LABELS = (
+    "source_relative_path",
+    "position_id",
+    "condition",
+    "biological_repeat",
+    "technical_repeat",
+)
+_INT64_MAX = 2**63 - 1
+
+
+def _check_plane_labels(records: list[PlaneRecord]) -> None:
+    """Refuse a label or coordinate the table cannot hold, before anything is written.
+
+    The labels are text and the coordinates fit ``int64`` (PQ2 types), so the writer never
+    replaces an earlier table with one its own reader refuses, or fails halfway in pyarrow.
+    """
+    for index, record in enumerate(records):
+        for name in _LABELS:
+            value = getattr(record, name)
+            if not isinstance(value, str):
+                raise ValueError(f"Plane {index} to write: its {name} must be text; got {value!r}.")
+        if not record.position_id.strip():
+            raise ValueError(
+                f"Plane of {record.source_relative_path} to write has no position_id: every "
+                "plane needs the XY position of its image within its technical repeat."
+            )
+        for name in ("z", "t"):
+            if getattr(record, name) > _INT64_MAX:
+                raise ValueError(
+                    f"Plane of {record.source_relative_path} to write: its {name} coordinate "
+                    f"{getattr(record, name)} is above the table's limit {_INT64_MAX}."
+                )
 
 
 def arrow_table(records: list[PlaneRecord], ids: tuple[str, ...]) -> object:

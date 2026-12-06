@@ -526,3 +526,38 @@ def test_position_id_round_trips_as_written(tmp_path):
     original = record(position_id="NA")
     (back,) = read_plane_histograms(write([original], tmp_path / "t.parquet"))
     assert back.position_id == "NA"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"labels": (None, "bio_rep1", "tech_rep1")}, "condition must be text; got None"),
+        ({"labels": ("control", 1, "tech_rep1")}, "biological_repeat must be text; got 1"),
+        ({"path": None}, "source_relative_path must be text; got None"),
+        ({"z": 2**63}, "z coordinate 9223372036854775808 is above the table's limit"),
+    ],
+)
+def test_a_plane_the_table_cannot_hold_is_refused_before_anything_is_written(
+    tmp_path, kwargs, message
+):
+    # The audit of 6 December 2026: such a plane replaced an earlier valid table with one the
+    # reader refuses (a null label), or failed in pyarrow (a number as label, z above int64).
+    path = tmp_path / "plane_histograms.parquet"
+    write_plane_histograms([record()], path, channel_ids=IDS)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match=re.escape(message)):
+        write_plane_histograms([record(**kwargs)], path, channel_ids=IDS)
+    assert path.read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
+
+
+def test_an_overlong_integer_limit_is_refused_with_its_reason(tmp_path):
+    # The audit of 6 December 2026: a limit text of 5,001 digits exceeded Python's int() digit
+    # limit, so the reader raised a bare ValueError instead of PlaneHistogramsError.
+    path = tmp_path / "plane_histograms.parquet"
+    write_plane_histograms([record()], path, channel_ids=IDS)
+    edit_table(path, {"Intensity_MaxIntensity_DNA": "1" + "0" * 5000})
+    for read in (read_plane_histograms, parquet_io.content_sha256):
+        with pytest.raises(PlaneHistogramsError) as caught:
+            read(path)
+        assert caught.value.reason == "limit_text"

@@ -6,7 +6,8 @@ The decisions are in [docs/plan.md](docs/plan.md) §12.
 
 ## Unreleased
 
-No change of behaviour, output or API: development tooling only.
+No change of any computed number, histogram or table; development tooling, two speed-ups with
+identical outputs, and refusals of inputs that crashed or were misread.
 
 ### Added
 
@@ -32,6 +33,29 @@ No change of behaviour, output or API: development tooling only.
   (owner decision of 6 December 2026); `settings.DEFAULT_PERCENTILE` is the same object, imported,
   and `ranges.CENTRAL_PERCENTILES` names it. `optical_density.FLOOR` and
   `ranges.DEFAULT_MIN_CENTRAL_BINS` are registered with `scan_value = false` (same decision).
+
+### Faster, identical outputs
+
+- **The image outlier check is O(N log N)** (#24): each image's median and MAD of the others
+  are read from the sorted values with it left out, the same elements and float operations as
+  `np.median`. 3,000 images in one group: 4.6 s → 0.02 s; every warning is byte-identical.
+- **Integer planes pool through a table, without sorting every bin** (#34): 1,000 uint16
+  planes of 256 × 256: 5.7 s → 1.1 s; pooled values, counts and statistics are byte-identical
+  (floats, tail means and -0.0 keep the sorting route).
+
+### Fixed (audit of 6 December 2026)
+
+- `write_plane_histograms` refuses a plane whose label is not text, whose `position_id` is
+  blank or whose `z`/`t` is above `int64`, with `ValueError`, before anything is written. A
+  null label used to replace an earlier valid table with one the reader refuses; other values
+  failed halfway in pyarrow.
+- An integer limit text longer than 21 characters is refused with `PlaneHistogramsError`
+  (`limit_text`); above 4,300 digits it raised Python's own `ValueError`.
+- An empty block of any type is skipped; a non-numeric empty block crashed float planes.
+- A `PlaneHistogram` given a dtype in the other byte order (`'>u2'`) takes the native one; it
+  was binned as a float histogram.
+- Contract §7.1: `intensity_checks` compares summaries by channel ID; the text still said it
+  refuses different numbers of channels.
 
 ## v0.10.0 (2026-12-02)
 

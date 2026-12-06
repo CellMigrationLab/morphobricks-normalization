@@ -231,6 +231,11 @@ def unchecked_channels(summaries: Iterable[ImageSummary]) -> list[Issue]:
 
 
 def _image_outliers(summaries: list[ImageSummary], settings: IntensityCheckSettings) -> list[Issue]:
+    """Return an ``image_intensity_outlier`` warning per image, channel and statistic far off.
+
+    Per condition and biological repeat, each image is compared with the other images that have
+    the channel.
+    """
     groups: dict[tuple[str, str], list[ImageSummary]] = {}
     for summary in summaries:
         groups.setdefault((summary.condition, summary.biological_repeat), []).append(summary)
@@ -248,16 +253,17 @@ def _image_outliers(summaries: list[ImageSummary], settings: IntensityCheckSetti
                 ]
                 if len(present) < settings.min_images:
                     continue
-                for index, (summary, value) in enumerate(present):
-                    others = [v for j, (_, v) in enumerate(present) if j != index]
-                    comparison = _compare(value, others, settings.outlier_limit)
+                values = [value for _, value in present]
+                for (summary, value), comparison in zip(
+                    present, _leave_one_out(values, settings.outlier_limit), strict=True
+                ):
                     if comparison is None:
                         continue
                     reference, deviation, distance = comparison
                     message = (
                         f"Image {summary.source_relative_path}, channel {channel}: its {name} "
                         f"{_text(value)} is {distance:.3g} robust deviations from "
-                        f"{_text(reference)}, the median of the other {len(others)} images of "
+                        f"{_text(reference)}, the median of the other {len(values) - 1} images of "
                         f"condition '{condition}', biological repeat '{repeat}' (robust "
                         f"deviation {_text(deviation)}; limit {settings.outlier_limit:g})."
                     )
@@ -394,11 +400,59 @@ def _compare(value: float, others: list[float], limit: float) -> tuple[float, fl
     """
     values = np.asarray(others, dtype=np.float64)
     reference = float(np.median(values))
-    deviation = NORMAL_CONSISTENCY * float(np.median(np.abs(values - reference)))
+    return _beyond(value, reference, float(np.median(np.abs(values - reference))), limit)
+
+
+def _beyond(
+    value: float, reference: float, absolute_deviation: float, limit: float
+) -> tuple[float, float, float] | None:
+    """:func:`_compare`'s result from the median and the MAD of the others."""
+    deviation = NORMAL_CONSISTENCY * absolute_deviation
     if not deviation > 0:
         return None
     distance = abs(value - reference) / deviation
     return (reference, deviation, distance) if distance > limit else None
+
+
+def _leave_one_out(values: list[float], limit: float) -> list[tuple[float, float, float] | None]:
+    """:func:`_compare` of every value with all the others, in O(N log N) (issue #24).
+
+    Each value's reference and MAD are read from the sorted values (and the sorted
+    absolute deviations) with that value left out: the same elements and the same
+    float operations as ``np.median`` of the others, so the result is identical.
+    Values that are not all finite, or that hold -0.0 (``np.median`` may return
+    either zero), take the direct route.
+    """
+    array = np.asarray(values, dtype=np.float64)
+    if not np.isfinite(array).all() or (np.signbit(array) & (array == 0)).any():
+        return [
+            _compare(value, values[:index] + values[index + 1 :], limit)
+            for index, value in enumerate(values)
+        ]
+    reference = _medians_without(array, np.arange(array.size))
+    absolute_deviation = np.empty(array.size)
+    for centre in np.unique(reference):
+        members = np.flatnonzero(reference == centre)
+        absolute_deviation[members] = _medians_without(np.abs(array - centre), members)
+    return [
+        _beyond(value, float(reference[i]), float(absolute_deviation[i]), limit)
+        for i, value in enumerate(values)
+    ]
+
+
+def _medians_without(values: np.ndarray, left_out: np.ndarray) -> np.ndarray:
+    """``np.median`` of ``values`` without ``values[i]``, for every index ``i`` of ``left_out``."""
+    order = np.argsort(values, kind="stable")
+    rank = np.empty(values.size, dtype=np.intp)
+    rank[order] = np.arange(values.size)
+    ordered, removed = values[order], rank[left_out]
+
+    def element(j: int) -> np.ndarray:
+        # Element j of the sorted values once the removed one is taken out.
+        return ordered[j + (j >= removed)]
+
+    half, odd = divmod(values.size - 1, 2)
+    return element(half) if odd else (element(half - 1) + element(half)) / 2
 
 
 def _channel_ids(summaries: list[ImageSummary]) -> list[str]:

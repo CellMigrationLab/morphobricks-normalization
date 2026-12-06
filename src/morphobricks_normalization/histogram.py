@@ -729,14 +729,14 @@ class _RadixSelection:
 
     def feed(self, keys: np.ndarray) -> None:
         kind = keys.dtype.type
-        shift = self._key_bits - self._resolved - _DIGIT_BITS
-        digits = ((keys >> kind(shift)) & kind(_DIGIT_VALUES - 1)).astype(np.intp)
-        if self._resolved == 0:
-            self._tables[0] += np.bincount(digits, minlength=_DIGIT_VALUES)
-            return
-        high = keys >> kind(shift + _DIGIT_BITS)
+        shift = kind(self._key_bits - self._resolved - _DIGIT_BITS)
+        high = keys >> kind(shift + _DIGIT_BITS) if self._resolved else None
         for prefix, table in self._tables.items():
-            table += np.bincount(digits[high == prefix], minlength=_DIGIT_VALUES)
+            # The digits of the keys with this prefix only, not of every key (#30); the
+            # first pass counts the top digit of every key.
+            chosen = keys if high is None else keys[high == prefix]
+            digits = (chosen >> shift) & kind(_DIGIT_VALUES - 1)
+            table += np.bincount(digits.astype(np.intp), minlength=_DIGIT_VALUES)
 
     def start(self, ranks: list[int]) -> None:
         """Fix the one-based ranks wanted, after the first pass, and resolve its digit."""

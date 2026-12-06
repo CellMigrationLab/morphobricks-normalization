@@ -1228,8 +1228,8 @@ values compared with, around their median (`numpy.median`).
 
 | Code | Fires when | Setting, default |
 |---|---|---|
-| `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**) |
-| `repeat_intensity_shift` | In one condition and channel, the median of a biological repeat's image `median` values is more than `outlier_limit` robust deviations of the other repeats' image medians away from their median | `outlier_limit` 3.0; needs at least two biological repeats in the condition, and at least `min_images` images in the other repeats together (N53) |
+| `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**; this check only) |
+| `repeat_intensity_shift` | In one condition and channel, a biological repeat's value, the mean of its images' `median` values (images without the channel left out), is more than `outlier_limit` robust deviations of all the repeats' values of the condition from their median (`|x - median| > outlier_limit × robust deviation`) | `outlier_limit` 3.0; needs at least `MIN_REPEATS` = 4 biological repeats with the channel in the condition, whatever their number of images (`min_images` does not apply) |
 | `saturated_image` | `saturated_fraction` above `saturation_limit` in a channel | `saturation_limit` 0.01 |
 | `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
 
@@ -1239,10 +1239,23 @@ never left silent, so that no warning is not read as a check passed (owner decis
 
 | Code | Said when | Where |
 |---|---|---|
+| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
-A zero robust deviation (identical values) skips the comparison rather than firing. With two
-biological repeats, each is compared with the other, so a shift may be reported for both.
+A zero robust deviation (identical values) skips the comparison rather than firing.
+
+The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of
+6 December 2026, issue #21; normalization does not import MorphoCoverage, which is downstream of
+it, ADR 0004). The biological repeat is the unit of replication
+(`sampling_unit/contrast_repeats.py`): a repeat's value is the mean of its fields, so a repeat of
+50 images weighs as much as a repeat of one, and the images of one repeat are never counted as
+repeats. A repeat is judged among all the repeats of its condition, itself included, with the
+Hampel identifier of `retrospective.inspection.stands_out` (spread `INFLUENCE_SPREAD` = 3.0, here
+`outlier_limit`), and its robust deviation is `robust_sd(values, "detector")` of
+`_robust_sd.py`: `MAD × 1.482602218505602`, and the standard deviation (`ddof=1`) of the same
+values where the MAD is 0 (most values tied). Groups of fewer than `INFLUENCE_MIN_FIELDS` = 4
+are not judged (`MIN_REPEATS`). The rule lives in `checks._robust_sd` and should later move to
+one shared home named by MorphoBricks-Spec.
 
 Each finding is one `Issue` (N52): one per image or repeat, channel and compared value (an
 image whose median and high percentile are both outliers gives two). Its message names the
@@ -1402,7 +1415,7 @@ Returned as `Issue` objects; processing continues and the calling brick reports 
 | `channel_partially_present` | With `partial_channels="planes_with_channel"` only: a fitted channel that only some planes of the group have (ADR 0003); its parameters come from those planes, as selected, the others are listed in `items` and `channel` names it. Without that choice the fit is refused (§9.1) |
 | `patches_discarded` | Patches without spread or finite pixels, listed in one warning with a suggested scope |
 | The four codes of §7.2 | Intensity checks |
-| `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
+| `repeat_shift_not_assessable`, `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
 | `channel_without_finite_pixels` | An image channel without finite pixels, which the intensity checks cannot check (§7.1, `unchecked_channels`) |
 | `narrow_histogram_range` | A channel's central range covers fewer than `min_central_bins` bins in some planes (§1.4); reported by the preprocessing brick only |
 

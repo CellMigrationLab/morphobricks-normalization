@@ -1,0 +1,203 @@
+"""Repeat shifts among biological repeats (#21, #22) and checks that cannot be made (#112)."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from check_designs import (
+    REPEATS,
+    balanced,
+    direct_summary,
+    few_repeats,
+    found,
+    records_of,
+    repeats_of,
+    summaries_of,
+    warnings_of,
+)
+from morphobricks_normalization import IntensityCheckSettings, image_summaries, intensity_checks
+
+
+def test_a_shifted_repeat_is_reported_for_its_condition_only():
+    design = balanced()
+    design["control", "2024_05_03"] = [level * 1.5 for level in design["control", "2024_05_03"]]
+    issues = intensity_checks(summaries_of(design))
+    assert found(issues) == [("repeat_intensity_shift", ("control/2024_05_03",), "C0")]
+    assert issues[0].message.startswith(
+        "Biological repeat '2024_05_03' of condition 'control', channel C0: the mean of its "
+        "6 image medians, "
+    )
+    assert (
+        "the median of the 4 biological repeats of 'control' with this channel, each the mean of "
+        "its image medians (robust deviation " in issues[0].message
+    )
+    assert "image medians of the other" not in issues[0].message
+
+
+def test_repeat_shift_message_gives_the_repeat_value_the_median_and_the_distance():
+    """Issue #21: each repeat is the mean of its image medians, judged among all repeats."""
+    design = balanced()
+    design["treated", "2024_05_02"] = [level * 0.6 for level in design["treated", "2024_05_02"]]
+    summaries = summaries_of(design)
+    (issue,) = intensity_checks(summaries)
+    values = {
+        repeat: np.mean(
+            [
+                s.median[0]
+                for s in summaries
+                if (s.condition, s.biological_repeat) == ("treated", repeat)
+            ]
+        )
+        for repeat in REPEATS
+    }
+    array = np.array(list(values.values()))
+    median = np.median(array)
+    deviation = 1.482602218505602 * np.median(np.abs(array - median))
+    distance = abs(values["2024_05_02"] - median) / deviation
+    assert distance > 3
+    assert issue.message == (
+        f"Biological repeat '2024_05_02' of condition 'treated', channel C0: the mean of its 6 "
+        f"image medians, {values['2024_05_02']:.6g}, is {distance:.3g} robust deviations from "
+        f"{median:.6g}, the median of the 4 biological repeats of 'treated' with this channel, "
+        f"each the mean of its image medians (robust deviation {deviation:.6g}; limit 3)."
+    )
+
+
+def test_a_condition_with_one_repeat_has_no_repeat_check_and_says_so():
+    design = {
+        key: levels
+        for key, levels in balanced(n_images=6).items()
+        if key[0] == "treated" or key[1] == "2024_05_01"
+    }
+    design["control", "2024_05_01"] = [level * 0.5 for level in design["control", "2024_05_01"]]
+    issues = intensity_checks(summaries_of(design))
+    assert found(issues) == [few_repeats("control", ["2024_05_01"])]
+    (note,) = issues
+    assert note.severity == "info" and note.action
+    assert note.message == (
+        "Condition 'control', channel C0: whether a biological repeat is shifted cannot be "
+        "assessed (fewer than 4 biological repeats): only 1 biological repeat of the condition "
+        "has this channel. The biological repeat is the unit of replication; the images of one "
+        "repeat do not count as repeats."
+    )
+
+
+@pytest.mark.parametrize("n_repeats", [2, 3])
+def test_fewer_than_four_repeats_are_not_judged_and_said_so(n_repeats):
+    """Issue #21: many images in few repeats are no replicates; one note per condition, channel."""
+    repeats = REPEATS[:n_repeats]
+    design = balanced(n_images=20, repeats=repeats)
+    design["control", repeats[-1]] = [level * 2 for level in design["control", repeats[-1]]]
+    for min_images in (2, 5):
+        issues = intensity_checks(
+            summaries_of(design), IntensityCheckSettings(min_images=min_images)
+        )
+        assert found(issues) == [
+            few_repeats("control", repeats),
+            few_repeats("treated", repeats),
+        ]
+        assert f"only {n_repeats} biological repeats of the condition have this channel" in (
+            issues[0].message
+        )
+
+
+def test_the_repeat_check_does_not_weigh_repeats_by_their_images():
+    """Issue #21: a repeat's value is the mean of its images, whatever their number."""
+    design = balanced(n_images=4)
+    design["control", "2024_05_04"] = [level * 1.5 for level in design["control", "2024_05_04"]]
+    expected = [("repeat_intensity_shift", ("control/2024_05_04",), "C0")]
+    assert found(intensity_checks(summaries_of(design))) == expected
+    # Copying the images of an unrelated repeat ten times changes nothing.
+    design["control", "2024_05_01"] = design["control", "2024_05_01"] * 10
+    issues = intensity_checks(summaries_of(design), IntensityCheckSettings(min_images=50))
+    assert found(issues) == expected
+    # One image in a repeat, many in another: each is one repeat.
+    design["control", "2024_05_02"] = design["control", "2024_05_02"][:1]
+    issues = intensity_checks(summaries_of(design), IntensityCheckSettings(min_images=50))
+    assert found(issues) == expected
+
+
+def test_repeats_without_the_channel_are_not_counted():
+    """Issue #21: a repeat whose images lack a channel is neither judged nor counted for it."""
+    summaries = [
+        replace(direct_summary(f"{r}/img_{i}.tif", channels), biological_repeat=r)
+        for r, channels in (("r1", 2), ("r2", 2), ("r3", 2), ("r4", 1))
+        for i in range(2)
+    ]
+    issues = intensity_checks(summaries)
+    assert found(issues) == [few_repeats("c", ["r1", "r2", "r3"], "C1")]
+
+
+def test_repeat_check_falls_back_to_the_sd_where_the_mad_is_zero():
+    """Issue #22, MorphoCoverage's detector rule: most repeats tied, one far off."""
+    values = [10.0] * 9 + [11.0, 11.0, 40.0]
+    issues = intensity_checks(repeats_of(values))
+    assert found(issues) == [("repeat_intensity_shift", ("c/r11",), "C0")]
+    sd = np.std(values, ddof=1)
+    assert f"(robust deviation {sd:.6g}, the standard deviation of the repeats' values, since " in (
+        issues[0].message
+    )
+    assert f"is {30 / sd:.3g} robust deviations from 10," in issues[0].message
+    # MAD 0 again, but the values off the median are all within three SDs of it: none reported.
+    assert intensity_checks(repeats_of([10.0] * 7 + [12.0, 14.0, 8.0, 6.0, 15.0])) == []
+
+
+def test_mirrored_stands_out_matches_morphocoverage_on_randomrepeats_of():
+    """The Hampel identifier of MorphoCoverage 3173588, written out from its source."""
+    rng = np.random.default_rng(11)
+    for _ in range(200):
+        n = int(rng.integers(4, 12))
+        values = np.round(rng.standard_t(2, size=n), int(rng.integers(0, 2)))
+        mad = 1.482602218505602 * np.median(np.abs(values - np.median(values)))
+        scale = mad if mad > 0 else np.std(values, ddof=1)
+        flagged = np.abs(values - np.median(values)) > 3.0 * scale
+        expected = [
+            ("repeat_intensity_shift", (f"c/r{k:02d}",), "C0") for k in np.flatnonzero(flagged)
+        ]
+        assert found(warnings_of(intensity_checks(repeats_of(values)))) == expected
+
+
+def test_unknown_saturation_of_an_integer_image_is_said_not_assessable():
+    """80 pixels at 0, 20 at the uint32 maximum: 20 % saturated, but its bin holds 65,536 values."""
+    plane = np.zeros(100, np.uint32)
+    plane[80:] = np.iinfo(np.uint32).max
+    exact = np.zeros(100, np.uint16)
+    exact[95:] = 65535
+    summaries = image_summaries(records_of([plane]) + records_of([exact], repeat="rep2"))
+    assert summaries[0].saturated_fraction == (None,)
+    issues = intensity_checks(summaries)
+    unknown = [i for i in issues if i.code == "saturation_not_assessable"]
+    assert found(unknown) == [("saturation_not_assessable", ("control/rep1/img_00.tif",), "C0")]
+    (note,) = unknown
+    assert note.severity == "info" and note.action
+    assert note.message == (
+        "Image control/rep1/img_00.tif, channel C0: saturation cannot be assessed from this "
+        "histogram, because the maximum of its pixel type, 4294967295 (uint32), shares a bin (or "
+        "a robust-range tail) with lower values, so how many pixels are at it is not known. "
+        "Exact histograms (one bin per value) make it assessable."
+    )
+    # The exact uint16 image is assessed: 5 % saturated, a warning, and no note.
+    assert found(issues, "saturated_image") == [
+        ("saturated_image", ("control/rep2/img_00.tif",), "C0")
+    ]
+    # Notes come after every warning.
+    assert issues[-1] is note
+
+
+def test_assessed_saturation_and_float_images_have_no_note():
+    rng = np.random.default_rng(8)
+    below = rng.integers(0, 60000, size=(16, 16)).astype(np.uint16)  # coarse bins, no maximum
+    floats = rng.normal(100, 5, size=(16, 16)).astype(np.float32)
+    summaries = image_summaries(records_of([below], bin_count=64))
+    assert summaries[0].saturated_fraction == (0.0,)
+    assert found(intensity_checks(summaries)) == [few_repeats("control", ["rep1"])]
+    summaries = image_summaries(records_of([floats], bin_count=64))
+    assert summaries[0].saturated_fraction == (None,)
+    assert found(intensity_checks(summaries), "saturation_not_assessable") == []
+
+
+def test_a_channel_without_finite_pixels_has_no_saturation_note():
+    summary = replace(direct_summary("a.tif", 1), median=(None,), p_low=(None,), p_high=(None,))
+    summary = replace(summary, saturated_fraction=(None,), exact=(None,))
+    assert intensity_checks([summary]) == []  # nor a repeat note: no repeat has a median

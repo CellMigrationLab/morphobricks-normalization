@@ -5,78 +5,27 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from check_designs import (
+    SHAPE,
+    balanced,
+    direct_summary,
+    few_repeats,
+    found,
+    image,
+    path,
+    summaries_of,
+    warnings_of,
+)
 from morphobricks_normalization import (
     SINGLE,
     ImageSummary,
     IncompatibleSummariesError,
     IntensityCheckSettings,
     Issue,
-    PlaneRecord,
     checks,
-    compute_plane_histogram,
-    image_summaries,
     intensity_checks,
 )
 from morphobricks_normalization.normalization import NORMAL_CONSISTENCY
-
-# Every simulated image has the same intensity ramp around its level, so its
-# median and high percentile move with the level; the noise keeps the images
-# from being identical.
-SHAPE = (32, 32)
-RAMP = np.linspace(-20, 20, SHAPE[0] * SHAPE[1]).reshape(SHAPE)
-LEVELS = {"control": 60.0, "treated": 150.0}  # a large treatment effect
-REPEATS = ("2024_05_01", "2024_05_02", "2024_05_03")
-
-
-def image(level, rng):
-    """A uint8 image around ``level``, kept below 255 so it is not saturated."""
-    return np.clip(np.rint(level + RAMP + rng.normal(0, 1, SHAPE)), 0, 254).astype(np.uint8)
-
-
-def balanced(n_images=6, repeats=REPEATS, levels=None):
-    """``{(condition, repeat): [level, ...]}``: the same spread of levels in every repeat."""
-    spread = np.linspace(0.9, 1.1, n_images)
-    levels = LEVELS if levels is None else levels
-    return {
-        (condition, repeat): [base * f for f in np.roll(spread, k)]
-        for condition, base in levels.items()
-        for k, repeat in enumerate(repeats)
-    }
-
-
-def path(condition, repeat, index):
-    return f"{condition}/{repeat}/img_{index:02d}.tif"
-
-
-def summaries_of(design, seed=0):
-    """Summaries of one plane per image.
-
-    An entry of ``design`` is a level, a pixel array, or a tuple of those, one per channel.
-    """
-    rng = np.random.default_rng(seed)
-    records = []
-    for (condition, repeat), images in design.items():
-        for index, entry in enumerate(images):
-            channels = entry if isinstance(entry, tuple) else (entry,)
-            pixels = [c if isinstance(c, np.ndarray) else image(c, rng) for c in channels]
-            histograms = [compute_plane_histogram(p) for p in pixels]
-            records.append(
-                PlaneRecord(
-                    path(condition, repeat, index),
-                    condition,
-                    repeat,
-                    SINGLE,
-                    histograms,
-                    position_id="p",
-                    # IDs that look like indices are legal Tokens; the checks go by ID.
-                    channels=tuple(f"C{c}" for c in range(len(histograms))),
-                )
-            )
-    return image_summaries(records)
-
-
-def found(issues, code=None):
-    return [(i.code, i.items, i.channel) for i in issues if code is None or i.code == code]
 
 
 def test_balanced_data_with_a_treatment_effect_is_silent():
@@ -123,30 +72,6 @@ def test_outlier_message_gives_the_value_the_group_value_and_the_distance():
     assert f"(robust deviation {deviation:.6g}; limit 3)" in issue.message
 
 
-def test_a_shifted_repeat_is_reported_for_its_condition_only():
-    design = balanced()
-    design["control", "2024_05_03"] = [level * 1.5 for level in design["control", "2024_05_03"]]
-    issues = intensity_checks(summaries_of(design))
-    assert found(issues) == [("repeat_intensity_shift", ("control/2024_05_03",), "C0")]
-    assert issues[0].message.startswith(
-        "Biological repeat '2024_05_03' of condition 'control', channel C0: the median of its "
-        "6 image medians, "
-    )
-    assert "the median of the 12 image medians of the other biological repeats of 'control'" in (
-        issues[0].message
-    )
-
-
-def test_a_condition_with_one_repeat_has_no_repeat_check():
-    design = {
-        key: levels
-        for key, levels in balanced(n_images=6).items()
-        if key[0] == "treated" or key[1] == "2024_05_01"
-    }
-    design["control", "2024_05_01"] = [level * 0.5 for level in design["control", "2024_05_01"]]
-    assert intensity_checks(summaries_of(design)) == []
-
-
 def test_groups_below_min_images_are_skipped():
     design = balanced(n_images=4)
     design["control", "2024_05_01"][1] *= 1.8
@@ -159,27 +84,13 @@ def test_groups_below_min_images_are_skipped():
     )
 
 
-def test_repeat_check_needs_min_images_in_the_other_repeats():
-    design = balanced(n_images=2, repeats=REPEATS[:2])
-    design["control", "2024_05_02"] = [level * 2 for level in design["control", "2024_05_02"]]
-    summaries = summaries_of(design)
-    # Two images in the other repeat: below the default of 5.
-    assert intensity_checks(summaries) == []
-    issues = intensity_checks(summaries, IntensityCheckSettings(min_images=2))
-    # With two repeats, each is compared with the other, so both are reported.
-    assert found(issues) == [
-        ("repeat_intensity_shift", ("control/2024_05_01",), "C0"),
-        ("repeat_intensity_shift", ("control/2024_05_02",), "C0"),
-    ]
-
-
 def test_a_zero_robust_deviation_skips_the_comparison():
     rng = np.random.default_rng(1)
     same = image(80, rng)
     design = {("control", "rep1"): [same] * 5 + [image(160, rng)]}
     summaries = summaries_of(design)
     assert len({s.median[0] for s in summaries[:5]}) == 1
-    assert intensity_checks(summaries) == []
+    assert warnings_of(intensity_checks(summaries)) == []
 
 
 def test_saturated_images():
@@ -190,21 +101,24 @@ def test_saturated_images():
     few.flat[:5] = 255  # 0.5 %
     design = {("control", "rep1"): [many, few, image(100, rng)]}
     summaries = summaries_of(design)
-    issues = intensity_checks(summaries)
+    issues = warnings_of(intensity_checks(summaries))
     assert found(issues) == [("saturated_image", (path("control", "rep1", 0),), "C0")]
     assert issues[0].message == (
         f"Image {path('control', 'rep1', 0)}, channel C0: 5.08 % of its pixels are at the maximum "
         "of its pixel type, 255 (uint8), above the limit of 1 %."
     )
-    issues = intensity_checks(summaries, IntensityCheckSettings(saturation_limit=0.001))
+    issues = warnings_of(
+        intensity_checks(summaries, IntensityCheckSettings(saturation_limit=0.001))
+    )
     assert [i.items[0] for i in issues] == [path("control", "rep1", 0), path("control", "rep1", 1)]
-    assert intensity_checks(summaries, IntensityCheckSettings(saturation_limit=0.06)) == []
+    issues = intensity_checks(summaries, IntensityCheckSettings(saturation_limit=0.06))
+    assert found(issues) == [few_repeats("control", ["rep1"])]
 
 
 def test_constant_images_have_no_spread():
     design = {("control", "rep1"): [np.full(SHAPE, 7, np.uint8), np.zeros(SHAPE, np.uint8)]}
     design["control", "rep1"].append(image(100, np.random.default_rng(3)))
-    issues = intensity_checks(summaries_of(design))
+    issues = warnings_of(intensity_checks(summaries_of(design)))
     assert found(issues) == [
         ("no_intensity_spread", (path("control", "rep1", 0),), "C0"),
         ("no_intensity_spread", (path("control", "rep1", 1),), "C0"),
@@ -261,7 +175,7 @@ def test_checks_match_a_direct_implementation():
     for _ in range(20):
         summaries = []
         for condition in ("a", "b"):
-            for repeat in ("r1", "r2", "r3")[: rng.integers(1, 4)]:
+            for repeat in ("r1", "r2", "r3", "r4", "r5", "r6")[: rng.integers(1, 7)]:
                 for index in range(rng.integers(1, 8)):
                     median = np.round(rng.standard_t(2, size=2) + 3 * (repeat == "r2"), 1)
                     high = median + np.round(np.abs(rng.standard_t(2, size=2)), 1)
@@ -309,23 +223,39 @@ def direct_checks(summaries, settings):
             if s.p_low[c] == s.p_high[c]:
                 spread.append(("no_intensity_spread", (s.source_relative_path,), c))
     outliers = [("image_intensity_outlier", (p,), c) for _, p, c in sorted(outliers)]
+    notes = []
     for condition in ("a", "b"):
         repeats = sorted({s.biological_repeat for s in summaries if s.condition == condition})
-        for repeat in repeats if len(repeats) > 1 else ():
-            for c in range(2):
-                own = [
-                    s.median[c]
-                    for s in summaries
-                    if (s.condition, s.biological_repeat) == (condition, repeat)
+        for c in range(2):
+            items = tuple(f"{condition}/{r}" for r in repeats)
+            if len(repeats) < 4:
+                notes.append(("repeat_shift_not_assessable", items, c))
+                continue
+            # MorphoCoverage 3173588: each repeat the mean of its fields, the Hampel identifier.
+            values = np.array(
+                [
+                    np.mean(
+                        [
+                            s.median[c]
+                            for s in summaries
+                            if (s.condition, s.biological_repeat) == (condition, repeat)
+                        ]
+                    )
+                    for repeat in repeats
                 ]
-                others = [
-                    s.median[c]
-                    for s in summaries
-                    if s.condition == condition and s.biological_repeat != repeat
-                ]
-                if len(others) >= settings.min_images and beyond(np.median(own), others):
-                    shifts.append(("repeat_intensity_shift", (f"{condition}/{repeat}",), c))
-    return [(code, items, f"C{c}") for code, items, c in outliers + shifts + saturated + spread]
+            )
+            centre = np.median(values)
+            mad = NORMAL_CONSISTENCY * np.median(np.abs(values - centre))
+            scale = mad if mad > 0 else np.std(values, ddof=1)
+            for item, out in zip(
+                items, np.abs(values - centre) > settings.outlier_limit * scale, strict=True
+            ):
+                if out:
+                    shifts.append((item, c))
+    shifts = [("repeat_intensity_shift", (item,), c) for item, c in sorted(shifts)]
+    return [
+        (code, items, f"C{c}") for code, items, c in outliers + shifts + saturated + spread + notes
+    ]
 
 
 def test_settings_defaults_and_round_trip():
@@ -373,28 +303,9 @@ def test_other_warnings_have_no_channel():
     assert replace(issue, channel="DNA") != issue
 
 
-def _direct(path_, channels, percentile=(1.0, 99.8)):
-    """A directly built summary with ``channels`` channels."""
-    values = tuple(float(10 + c) for c in range(channels))
-    return ImageSummary(
-        source_relative_path=path_,
-        condition="c",
-        biological_repeat="r",
-        technical_repeat="",
-        dtype=np.dtype(np.uint8),
-        percentile=percentile,
-        channels=tuple(f"C{c}" for c in range(channels)),
-        median=values,
-        p_low=values,
-        p_high=tuple(v + 5 for v in values),
-        saturated_fraction=(0.0,) * channels,
-        exact=(True,) * channels,
-    )
-
-
 def test_summary_with_mismatched_channel_tuples_is_refused():
     """Issue #56: per-channel tuples of different lengths name the image."""
-    good = _direct("a.tif", 2)
+    good = direct_summary("a.tif", 2)
     with pytest.raises(IncompatibleSummariesError, match=r"a\.tif.*p_high: 1"):
         replace(good, p_high=(1.0,))
     with pytest.raises(IncompatibleSummariesError, match=r"a\.tif"):
@@ -410,10 +321,10 @@ def test_summaries_with_different_channels_are_compared_by_channel_id(order):
     """ADR 0003 replaces N43: a channel is compared among the images that have it."""
     summaries = []
     for i, n in enumerate(order * 3):
-        s = _direct(f"img_{i}.tif", n)
+        s = direct_summary(f"img_{i}.tif", n)
         level = (10.0, 11.0, 12.0, 10.5, 11.5, 1000.0)[i]  # img_5 is far from the others in C0
         summaries.append(replace(s, median=(level,) * n, p_low=(level,) * n))
-    found_ = found(intensity_checks(summaries))
+    found_ = found(warnings_of(intensity_checks(summaries)))
     # C1 is only in three images, below min_images: not compared, and never taken as zero.
     assert found_ == [("image_intensity_outlier", ("img_5.tif",), "C0")]
 
@@ -422,16 +333,16 @@ def test_summaries_with_different_channels_are_compared_by_channel_id(order):
 @pytest.mark.parametrize("odd", [(1.0, 95.0), (5.0, 99.8)])
 def test_summaries_with_different_percentiles_are_refused(odd, odd_first):
     """Issue #55: a different high or low percentile is refused, in either order."""
-    same = [_direct(f"img_{i}.tif", 1) for i in range(5)]
-    other = _direct("odd.tif", 1, percentile=odd)
+    same = [direct_summary(f"img_{i}.tif", 1) for i in range(5)]
+    other = direct_summary("odd.tif", 1, percentile=odd)
     summaries = [other, *same] if odd_first else [*same, other]
     with pytest.raises(IncompatibleSummariesError, match=r"percentile definitions.*odd\.tif"):
         intensity_checks(summaries)
 
 
 def test_summaries_with_the_same_percentiles_are_accepted():
-    summaries = [_direct(f"img_{i}.tif", 1, percentile=(5.0, 95.0)) for i in range(5)]
-    assert intensity_checks(summaries) == []
+    summaries = [direct_summary(f"img_{i}.tif", 1, percentile=(5.0, 95.0)) for i in range(5)]
+    assert warnings_of(intensity_checks(summaries)) == []
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -452,66 +363,3 @@ def test_leave_one_out_equals_comparing_each_image_with_the_others(seed: int) ->
             checks._compare(v, values[:i] + values[i + 1 :], limit) for i, v in enumerate(values)
         ]
         assert repr(checks._leave_one_out(values, limit)) == repr(direct)
-
-
-# --- saturation that cannot be assessed (issue #112) ------------------------------------------
-
-
-def _records(planes, bin_count=None, condition="control", repeat="rep1"):
-    return [
-        PlaneRecord(
-            f"{condition}/{repeat}/img_{i:02d}.tif",
-            condition,
-            repeat,
-            SINGLE,
-            [compute_plane_histogram(p, bin_count)],
-            position_id="p",
-            channels=("C0",),
-        )
-        for i, p in enumerate(planes)
-    ]
-
-
-def test_unknown_saturation_of_an_integer_image_is_said_not_assessable():
-    """80 pixels at 0, 20 at the uint32 maximum: 20 % saturated, but its bin holds 65,536 values."""
-    plane = np.zeros(100, np.uint32)
-    plane[80:] = np.iinfo(np.uint32).max
-    exact = np.zeros(100, np.uint16)
-    exact[95:] = 65535
-    summaries = image_summaries(_records([plane]) + _records([exact], repeat="rep2"))
-    assert summaries[0].saturated_fraction == (None,)
-    issues = intensity_checks(summaries)
-    unknown = [i for i in issues if i.code == "saturation_not_assessable"]
-    assert found(unknown) == [("saturation_not_assessable", ("control/rep1/img_00.tif",), "C0")]
-    (note,) = unknown
-    assert note.severity == "info" and note.action
-    assert note.message == (
-        "Image control/rep1/img_00.tif, channel C0: saturation cannot be assessed from this "
-        "histogram, because the maximum of its pixel type, 4294967295 (uint32), shares a bin (or "
-        "a robust-range tail) with lower values, so how many pixels are at it is not known. "
-        "Exact histograms (one bin per value) make it assessable."
-    )
-    # The exact uint16 image is assessed: 5 % saturated, a warning, and no note.
-    assert found(issues, "saturated_image") == [
-        ("saturated_image", ("control/rep2/img_00.tif",), "C0")
-    ]
-    # Notes come after every warning.
-    assert issues[-1] is note
-
-
-def test_assessed_saturation_and_float_images_have_no_note():
-    rng = np.random.default_rng(8)
-    below = rng.integers(0, 60000, size=(16, 16)).astype(np.uint16)  # coarse bins, no maximum
-    floats = rng.normal(100, 5, size=(16, 16)).astype(np.float32)
-    summaries = image_summaries(_records([below], bin_count=64))
-    assert summaries[0].saturated_fraction == (0.0,)
-    assert intensity_checks(summaries) == []
-    summaries = image_summaries(_records([floats], bin_count=64))
-    assert summaries[0].saturated_fraction == (None,)
-    assert found(intensity_checks(summaries), "saturation_not_assessable") == []
-
-
-def test_a_channel_without_finite_pixels_has_no_saturation_note():
-    summary = replace(_direct("a.tif", 1), median=(None,), p_low=(None,), p_high=(None,))
-    summary = replace(summary, saturated_fraction=(None,), exact=(None,))
-    assert intensity_checks([summary]) == []

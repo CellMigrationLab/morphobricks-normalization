@@ -1,37 +1,4 @@
 {
- "entries": {
-  "G5 src/morphobricks_normalization/checks.py::_number body ~ src/morphobricks_normalization/settings.py::_positive_number": {
-   "file": "src/morphobricks_normalization/checks.py",
-   "function": "_number",
-   "gate": "G5",
-   "reason": "audit of 6 December 2026 (ADR 0014 migration): existing code; to shrink in a structural PR with S6 evidence",
-   "size": 6,
-   "what": "body ~ src/morphobricks_normalization/settings.py::_positive_number"
-  },
-  "G5 src/morphobricks_normalization/pooling.py::PooledHistogram clone ~ src/morphobricks_normalization/pooling.py::WeightedHistogram": {
-   "file": "src/morphobricks_normalization/pooling.py",
-   "function": "PooledHistogram",
-   "gate": "G5",
-   "reason": "audit of 6 December 2026 (ADR 0014 migration): existing code; to shrink in a structural PR with S6 evidence",
-   "size": 51,
-   "what": "clone ~ src/morphobricks_normalization/pooling.py::WeightedHistogram"
-  },
-  "G5 src/morphobricks_normalization/pooling.py::PooledHistogram.linear_percentile clone ~ src/morphobricks_normalization/pooling.py::WeightedHistogram.linear_percentile": {
-   "file": "src/morphobricks_normalization/pooling.py",
-   "function": "PooledHistogram.linear_percentile",
-   "gate": "G5",
-   "reason": "audit of 6 December 2026 (ADR 0014 migration): existing code; to shrink in a structural PR with S6 evidence",
-   "size": 52,
-   "what": "clone ~ src/morphobricks_normalization/pooling.py::WeightedHistogram.linear_percentile"
-  },
-  "G5 src/morphobricks_normalization/pooling.py::PooledHistogram.median clone ~ src/morphobricks_normalization/pooling.py::WeightedHistogram.median": {
-   "file": "src/morphobricks_normalization/pooling.py",
-   "function": "PooledHistogram.median",
-   "gate": "G5",
-   "reason": "audit of 6 December 2026 (ADR 0014 migration): existing code; to shrink in a structural PR with S6 evidence",
-   "size": 59,
-   "what": "clone ~ src/morphobricks_normalization/pooling.py::WeightedHistogram.median"
-  }
- },
+ "entries": {},
  "schema": 1
 }

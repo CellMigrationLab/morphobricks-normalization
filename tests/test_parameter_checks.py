@@ -17,6 +17,7 @@ from morphobricks_normalization import (
     intensity_checks,
     unchecked_channels,
 )
+from morphobricks_normalization.parameter_checks import checked_number
 
 BAD_NUMBERS = [math.nan, math.inf, -math.inf]
 
@@ -202,3 +203,29 @@ def test_partly_missing_planes_and_clean_channels_are_not_reported():
     partly[0, 0] = np.nan
     flat = np.full((4, 4), 3.0)
     assert unchecked_channels(summaries_with(plane, partly, flat)) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "positive", "message"),
+    [
+        ("three", False, "x must be a number; got 'three'."),
+        (None, False, "x must be a number; got None."),
+        (math.inf, False, "x must be a number; got inf."),
+        (math.nan, True, "x must be a positive number; got nan."),
+        (0, True, "x must be a positive number; got 0."),
+        (-1.5, True, "x must be a positive number; got -1.5."),
+    ],
+)
+def test_checked_number_refuses_with_the_messages_of_the_two_helpers_it_replaces(
+    value, positive, message
+):
+    """The one number check of checks.py and settings.py keeps their exact messages."""
+    with pytest.raises(ValueError) as caught:
+        checked_number(value, "x", positive=positive)
+    assert str(caught.value) == message
+
+
+def test_checked_number_returns_a_float():
+    assert checked_number("2.5", "x") == 2.5
+    assert checked_number(-3, "x") == -3.0
+    assert checked_number(1e-300, "x", positive=True) == 1e-300

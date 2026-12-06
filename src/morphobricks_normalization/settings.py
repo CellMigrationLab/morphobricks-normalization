@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import copy
 import functools
-import math
 import os
 import warnings
 from collections.abc import Mapping
@@ -42,6 +41,7 @@ from . import _brick_settings
 from .float_text import positive_zero
 from .issues import BIOLOGICAL_REPEAT_SCOPE, WARNING, Issue
 from .normalization import NORMAL_CONSISTENCY, percentile_name
+from .parameter_checks import checked_number
 from .scope_words import DEFAULT_SCOPE, SCOPES, canonical_scope
 
 IMAGE_TYPES = ("fluorescence", "rgb")
@@ -179,7 +179,7 @@ class NormalizationSettings:
             percentile = _percentile_pair(self.percentile)
         consistency = NORMAL_CONSISTENCY
         if self.method == "robust_zscore":
-            consistency = _positive_number(self.consistency, "consistency")
+            consistency = checked_number(self.consistency, "consistency", positive=True)
         object.__setattr__(self, "percentile", percentile)
         object.__setattr__(self, "consistency", consistency)
         if self.scope != "biological_repeat":
@@ -386,13 +386,3 @@ def _percentile_pair(value: Any) -> tuple[float, float]:
     if not 0 <= low < high <= 100:
         raise ValueError(f"Expected 0 <= low < high <= 100; got low={low}, high={high}.")
     return low, high
-
-
-def _positive_number(value: Any, name: str) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        number = math.nan
-    if not math.isfinite(number) or number <= 0:
-        raise ValueError(f"{name} must be a positive number; got {value!r}.")
-    return number

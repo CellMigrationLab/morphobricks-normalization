@@ -133,6 +133,11 @@ tools/pyarrow_gate.py  the ADR 0008 release gate's cross-version round trip (wri
                     pyarrow, check under another; CI job pyarrow-gate)
 tools/dump_outputs.py  bit-exact dump of the outputs for valid inputs and its SHA-256, to
                     show a change leaves them unchanged (run on base and change, compare)
+tools/bench.py      seeded, best-of-N timings of the kernels and end-to-end steps (plane
+                    histograms per pixel type, sparse wide integers, pooling, fit, summaries
+                    and checks, the Parquet table) with the package commit; `--quick` runs in
+                    under a minute. Run base and change on one machine; a speed-up counts only
+                    with identical dump_outputs digests (#60)
 ```
 
 The six modules `dtypes` to `normalization` were moved from morphobricks-preprocessing

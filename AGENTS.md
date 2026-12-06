@@ -43,10 +43,11 @@ src/morphobricks_normalization/
   integrity.py      invariants every PlaneHistogram and HistogramTail checks when made
                     (counts, limits, tail moments) and the pixel type of every block
   tail_moments.py   exact centred moments of a tail (count, mean, std; schema version 5)
-  channels.py       canonical channel IDs (the Spec's Token rule): check_channel_id(s)
+  channels.py       canonical channel IDs (the Spec's Token rule, missing-value words and
+                    reserved list, experiment-v1 §3.2): check_channel_id(s)
   records.py        PlaneRecord (one plane_histograms.parquet row: an XYC plane, one
                     histogram per channel; position_id and channels (IDs) required),
-                    plane_id, group_records; ChannelMeasurementFailure/Error (HV3)
+                    make_plane_id and parse_plane_id (the one plane_id encoding), group_records; ChannelMeasurementFailure/Error (HV3)
   table_format.py   the layout of plane_histograms.parquet schema version 6 (Spec ADR 0008):
                     column names and types, SCHEMA_VERSION, OUTPUT_FILENAME, the writer
                     profile, PlaneHistogramsError (reason) and its old name CsvFormatError

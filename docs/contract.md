@@ -359,6 +359,20 @@ in which only some planes have a channel is refused (`ChannelScopeIncompleteErro
 settings (§8.3) and reported per fit (`channel_partially_present`, §9.2). An index given where
 an ID is expected is refused (`ValueError`), never read as an ID.
 
+**The whole channel-ID rule (issue #122).** `check_channel_id`, which every reader and every
+function taking channel IDs calls, applies the Spec's rules for a channel ID (experiment-v1
+§3.2, MorphoBricks-Spec `1167108` as vendored in `tests/spec_fixtures`), not the Token expression
+alone: a Token whose case-folded form is one of the Label rule's missing-value words
+(`channels.MISSING_VALUE_WORDS`: `NA`, `nan`, `none`, `null`; a column `..._NA` reads back as
+missing; the Spec's `E_ID_TEXT`) or on the reserved list (`channels.RESERVED_IDS`: `whole`,
+`cell`, `nucleus`, `cytoplasm`, `ring`, `expanded_nucleus`, `condition`, `biological_repeat`,
+`repeat`, `technical_repeat`, `position_id`, `image_file`, `image_path`, `mask_file`,
+`patch_file`, `patch_id`, `label_id`, `z`, `z0`, `z1`, `c`, `t`; `E_ID_RESERVED`) is refused
+with a `ValueError` naming the list. Names next to the lists (`c1`, `t0`, `label`, `NA_488`)
+and `R`, `G`, `B` stay valid. A test reads both lists from the vendored Spec text, so they are
+the Spec's exactly. A table holding such an ID is refused by the reader (§6.2), as for any
+channel ID that is not a Token.
+
 | Module | Stage 3 (schema version 5) |
 |---|---|
 | `channels.py` (new) | `CHANNEL_ID_PATTERN`, `check_channel_id`, `check_channel_ids`. |
@@ -1093,7 +1107,7 @@ indices of its non-zero bins and their counts in two list columns, and the table
 | `z`, `t` | `int64` | Zero-based plane coordinates, always written; 0 for an axis the image does not have (preprocessing contract §2). Whole numbers 0 or above. |
 | `condition`, `biological_repeat`, `technical_repeat` | `string` | Folder labels; `single` when absent. |
 | `source_relative_path` | `string` | Path relative to the experiment root, `/`-separated. |
-| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
+| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). The one encoding of a plane as text: `records.make_plane_id(path, z=, t=)` writes it (an absent axis as 0) and `records.parse_plane_id(plane_id) -> (path, z, t)` reads it back exactly, refusing any other text (issue #122); other bricks call them rather than writing their own. Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
 | `dtype` | `string` | NumPy dtype name, e.g. `uint16`; the same for every channel. |
 | `bit_depth` | `int64` | Storage bits of the dtype (8, 16, 32, 64). |
 | `channel_count` | `int64` | Number of channels of the source image, the length of `channels`. |

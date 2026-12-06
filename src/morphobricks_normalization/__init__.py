@@ -57,6 +57,7 @@ from .records import (
     check_measurements,
     group_records,
     make_plane_id,
+    parse_plane_id,
 )
 from .rgb import apply_rgb, rgb_percentile
 from .scopes import group_key, group_name, scope_groups
@@ -137,6 +138,7 @@ __all__ = [
     "make_plane_id",
     "match_histograms",
     "min_max",
+    "parse_plane_id",
     "percentile_range",
     "pooled_statistics",
     "range_check_issues",

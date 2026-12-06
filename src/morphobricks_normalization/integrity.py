@@ -51,7 +51,7 @@ def checked_blocks(blocks: Iterable[np.ndarray], dtype: np.dtype) -> Iterator[np
     ------
     numpy.ndarray
         The block's pixels, one dimension. A block stored in the other byte
-        order is converted by value; empty blocks are passed on unchecked.
+        order is converted by value; empty blocks, of any type, are skipped.
 
     Raises
     ------
@@ -61,7 +61,9 @@ def checked_blocks(blocks: Iterable[np.ndarray], dtype: np.dtype) -> Iterator[np
     """
     for index, block in enumerate(blocks):
         values = np.asarray(block).ravel()
-        if values.size and values.dtype.newbyteorder("=") != dtype:
+        if values.size == 0:
+            continue
+        if values.dtype.newbyteorder("=") != dtype:
             raise ValueError(
                 f"Block {index} of the plane holds {values.dtype.name} pixels, but the plane's "
                 f"pixel type is {dtype.name}. Give every block in the plane's pixel type; "
@@ -131,13 +133,16 @@ def check_histogram(histogram: PlaneHistogram) -> None:
     valid pixels has four finite limits ``pixel_min <= binning_min <=
     binning_max <= pixel_max``, each given (none is filled in from another), a
     limit inside its extremum exactly where a tail lies beyond it, and tails
-    whose sums fit their range.
+    whose sums fit their range. A pixel type in the other byte order is set to
+    the native one, the same type: otherwise an integer histogram of a
+    big-endian image would be binned as a float one.
 
     Raises
     ------
     ValueError
         Naming the rule that is broken and the values that break it.
     """
+    object.__setattr__(histogram, "dtype", np.dtype(histogram.dtype).newbyteorder("="))
     counts = histogram.counts
     if not isinstance(counts, np.ndarray) or counts.dtype != np.int64 or counts.ndim != 1:
         raise ValueError("The bin counts must be a one-dimensional int64 array.")

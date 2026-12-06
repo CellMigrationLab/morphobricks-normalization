@@ -1,5 +1,7 @@
 """Regression tests for the integrity of the statistics (issues #25, #26, #31, #43-#48)."""
 
+from dataclasses import fields, replace
+
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -109,6 +111,34 @@ def test_empty_blocks_of_any_type_are_skipped():
     blocks = (np.array([], np.float64), np.array([1, 2], np.uint16))
     histogram = compute_block_histogram(lambda: blocks, np.uint16)
     assert histogram.valid_pixel_count == int(histogram.counts.sum()) == 2
+
+
+def same_histogram(a, b):
+    return all(
+        np.array_equal(getattr(a, f.name), getattr(b, f.name))
+        if isinstance(getattr(a, f.name), np.ndarray)
+        else getattr(a, f.name) == getattr(b, f.name)
+        for f in fields(a)
+    )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int32, np.uint16])
+@pytest.mark.parametrize("empty", [np.array([], object), np.array([], "<U1")])
+def test_an_empty_block_of_a_non_numeric_type_is_skipped(dtype, empty):
+    # The audit of 6 December 2026: float planes passed it to np.isfinite (TypeError).
+    pixels = np.array([1, 2, 2, 5], dtype)
+    histogram = compute_block_histogram(lambda: (empty, pixels, empty), np.dtype(dtype))
+    assert same_histogram(histogram, compute_plane_histogram(pixels))
+
+
+def test_a_histogram_in_the_other_byte_order_is_the_same_integer_histogram():
+    # The audit of 6 December 2026: a '>u2' dtype was not an integer type, so its bins were
+    # read as float bins (representatives 4.5 and 7.5 instead of 5.0 and 8.0).
+    native = compute_plane_histogram(np.arange(10, dtype=np.uint16), 3)
+    swapped = replace(native, dtype=np.dtype(">u2"))
+    assert swapped.dtype == np.dtype(np.uint16) and same_histogram(swapped, native)
+    assert swapped.representatives.tolist() == native.representatives.tolist() == [1.5, 5.0, 8.0]
+    assert swapped.integer_bin_limits() == native.integer_bin_limits()
 
 
 # --- Pooled counts (#31) -----------------------------------------------------------------------

@@ -14,9 +14,12 @@ pixels are binned or where centres are placed.
 
 from __future__ import annotations
 
+import math
+from fractions import Fraction
+
 import numpy as np
 
-from .bin_centres import float_bin_centres, float_bin_position
+from .bin_centres import float_bin_centres, float_bin_position, halving_is_exact
 
 _SIGN_BIT = np.uint64(1) << np.uint64(63)
 _MAGNITUDE = ~_SIGN_BIT
@@ -66,6 +69,40 @@ def reachable_float_bins(lo: float, hi: float, n: int) -> np.ndarray:
     numpy.ndarray
         Boolean array of length ``n``, True for a bin that can hold a value.
     """
+    first = _first_keys(lo, hi, n)
+    return float_bin_indices(_from_ordered_key(first), lo, hi, n) == np.arange(n)
+
+
+def float_bin_bound(lo: float, hi: float, n: int) -> float:
+    """Return the bins' part of ``max_representative_error``: ``n`` float bins over ``[lo, hi]``.
+
+    Where the bins' arithmetic halves the range exactly (far from both float64 limits) it is
+    ``(hi / 2 - lo / 2) / n``, as before, so existing histograms keep their bound. Elsewhere
+    (subnormal limits, a range below ``n * 2**-1000``) halving rounds, and the rounded centres
+    can lie a float step from the midpoints (#129): there the bound is the exact largest
+    distance from a float64 in a reachable bin to that bin's centre, rounded up.
+    """
+    half_range = hi * 0.5 - lo * 0.5
+    if lo == hi or halving_is_exact(lo, hi, half_range, n):
+        return half_range / n
+    first = _first_keys(lo, hi, n)
+    reachable = float_bin_indices(_from_ordered_key(first), lo, hi, n) == np.arange(n)
+    last = np.append(first[1:] - 1, _ordered_key(hi))
+    centres = float_bin_centres(lo, hi, n)
+    starts, ends = _from_ordered_key(first), _from_ordered_key(last)
+    worst = max(
+        max(
+            abs(Fraction(float(centres[b])) - Fraction(float(edge)))
+            for edge in (starts[b], ends[b])
+        )
+        for b in np.flatnonzero(reachable)
+    )
+    nearest = float(worst)
+    return nearest if Fraction(nearest) >= worst else math.nextafter(nearest, math.inf)
+
+
+def _first_keys(lo: float, hi: float, n: int) -> np.ndarray:
+    """Return, for every bin ``b``, the ordered key of the first float64 in bin ``b`` or above."""
     wanted = np.arange(n, dtype=np.int64)
     left = np.full(n, _ordered_key(lo), dtype=np.int64)
     right = np.full(n, _ordered_key(hi), dtype=np.int64)
@@ -77,7 +114,7 @@ def reachable_float_bins(lo: float, hi: float, n: int) -> np.ndarray:
         reaches = float_bin_indices(_from_ordered_key(middle), lo, hi, n) >= wanted
         right = np.where(active & reaches, middle, right)
         left = np.where(active & ~reaches, middle + 1, left)
-    return float_bin_indices(_from_ordered_key(left), lo, hi, n) == wanted
+    return left
 
 
 def centres_map_back(lo: float, hi: float, n: int) -> np.ndarray:

@@ -23,7 +23,7 @@ def float_bin_position(values: np.ndarray | float, lo: float, hi: float, n: int)
     """
     values = np.asarray(values, dtype=np.float64)
     half_range = hi * 0.5 - lo * 0.5  # halving keeps the range finite
-    if _halving_is_exact(lo, hi, half_range, n):
+    if halving_is_exact(lo, hi, half_range, n):
         return (values * 0.5 - lo * 0.5) * (n / half_range)
     span = hi - lo
     if math.isfinite(span):
@@ -31,7 +31,7 @@ def float_bin_position(values: np.ndarray | float, lo: float, hi: float, n: int)
     return (values * 0.5 - lo * 0.5) / half_range * n
 
 
-def _halving_is_exact(lo: float, hi: float, half_range: float, n: int) -> bool:
+def halving_is_exact(lo: float, hi: float, half_range: float, n: int) -> bool:
     """Whether halving loses nothing and ``n / half_range`` is finite (far from both limits)."""
     exact = all(x == 0 or abs(x) >= 2 * _SMALLEST_NORMAL for x in (lo, hi))
     return exact and half_range >= n * _SAFE_HALF_RANGE

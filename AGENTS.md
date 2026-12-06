@@ -31,9 +31,12 @@ src/morphobricks_normalization/
                     compute_block_histogram for planes read in blocks), memory estimate;
                     robust range with HistogramTail underflow/overflow and
                     histogram_with_range_check, quantiles by radix selection (Milestone 5)
+  radix_selection.py  exact order statistics by radix selection (RadixSelection, ordered keys)
+                    and the range check's outside count by value (-0.0 equal to +0.0, #129)
   bin_centres.py    float_bin_centres: bin centres that do not overflow near the float64 limits
   bin_reachability.py  float_bin_indices, reachable_float_bins, centres_map_back: which float
-                    bins a value can fall in and whether centres map back (#86)
+                    bins a value can fall in and whether centres map back (#86);
+                    float_bin_bound, the float bins' exact bound at subnormal limits (#129)
   integer_representatives.py  integer bin representatives (nearest float64 midpoint) and
                     their exact bound for 64-bit values float64 cannot hold (#28)
   integer_bins.py   whole-number bin starts and limits of integer planes, per-value counts

@@ -1172,7 +1172,8 @@ image with the group statistics of §1.2.3 (inverse-CDF percentiles, exact for 8
 histograms). Each summary holds the channels of its image by ID (`ImageSummary.channels`, sorted); images may have different channels, and an image whose planes list different channels is refused with `ValueError`, as is an image whose Z or T planes have different pixel
 types (`IncompatibleSummariesError`, a `ValueError`). An `ImageSummary` whose per-channel tuples
 have different lengths is refused when made, and `intensity_checks` refuses summaries with
-different numbers of channels or different percentile definitions, with the same error.
+different percentile definitions, with the same error; summaries with different channels are
+compared channel by channel ID (ADR 0003), never refused for it.
 `ImageSummary.to_row()` gives the columns below as a dictionary, in this order (each number
 as the summary holds it: floats from `image_summaries`, and a value a caller gave keeps its
 type; only a float zero of either sign is replaced by `0.0`, N71; a blank as `None`,

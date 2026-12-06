@@ -225,7 +225,7 @@ def _with_limits(convert, low, high):
 def test_numpy_negative_zero_limits_write_0_0(tmp_path, convert):
     # Review of #110: a PlaneHistogram built with NumPy float limits, not by compute_*.
     histogram = _with_limits(convert, -0.0, 1.0)
-    assert type(histogram.pixel_min) is convert
+    assert type(histogram.pixel_min) is float  # converted by check_histogram (#106)
     assert math.copysign(1.0, histogram.pixel_min) == -1.0
     path = write_plane_histograms([_record(histogram)], tmp_path / "t.parquet", channel_ids=["DNA"])
     (row,) = _rows(path)

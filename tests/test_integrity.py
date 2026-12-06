@@ -199,8 +199,12 @@ def histogram(**changes):
         ({"binning_min": None, "binning_max": None}, "four finite intensity limits"),
         ({"binning_max": None, "pixel_max": None}, "four finite intensity limits"),
         ({"binning_min": 1, "binning_max": 0}, "must be ordered"),
-        ({"binning_max": float("nan")}, "four finite intensity limits"),
-        ({"pixel_min": -1}, "differ exactly when"),
+        ({"binning_max": float("nan")}, "whole number"),
+        ({"pixel_min": -1}, "outside the uint8 range"),
+        (
+            {"pixel_min": 0, "binning_min": 1},
+            "differ exactly when",
+        ),
     ],
 )
 def test_impossible_histograms_are_refused(changes, message):
@@ -509,3 +513,88 @@ def test_negative_coordinates_in_the_file_are_refused(tmp_path, column):
     with pytest.raises(PlaneHistogramsError, match="row 1: its z .* coordinates must be") as error:
         read_plane_histograms(path)
     assert error.value.reason == "plane_value"
+
+
+# --- The reader's rules for in-memory histograms (#106) ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"dtype": np.dtype(bool)}, "not supported"),
+        ({"dtype": np.dtype(np.float16)}, "not supported"),
+        ({"bin_count": 2.0}, "whole number"),
+        ({"bin_count": 0}, "between 1 and 256"),
+        ({"bin_count": True}, "whole number"),
+        ({"binning_min": 0.5, "pixel_min": 0.5}, "whole number"),
+        ({"binning_max": 1.5}, "whole number"),
+        ({"binning_max": "1", "pixel_max": "1"}, "whole number"),
+        ({"pixel_max": 300, "binning_max": 300}, "outside the uint8 range"),
+        ({"pixel_min": np.int64(-1), "binning_min": -1}, "outside the uint8 range"),
+    ],
+)
+def test_in_memory_histograms_follow_the_reader_rules(changes, message):
+    with pytest.raises(ValueError, match=message):
+        histogram(**changes)
+
+
+def test_bin_count_of_a_wide_type_is_checked():
+    counts = np.zeros(70_000, np.int64)
+    counts[0] = 1
+    with pytest.raises(ValueError, match="between 1 and 65,536"):
+        PlaneHistogram(np.dtype(np.uint16), 70_000, 0, 0, counts, 1, 1, 0, 0)
+
+
+def test_numpy_integer_limits_become_python_integers_exactly():
+    built = histogram(
+        binning_min=np.uint8(0),
+        binning_max=np.int64(1),
+        pixel_min=np.uint64(0),
+        bin_count=np.int16(2),
+    )
+    plain = histogram()
+    assert [getattr(built, name) for name in LIMIT_NAMES] == [
+        getattr(plain, name) for name in LIMIT_NAMES
+    ]
+    for name in ("binning_min", "binning_max", "pixel_min", "pixel_max", "bin_count"):
+        assert type(getattr(built, name)) is int
+    big = np.uint64(2**64 - 1)
+    counts = np.zeros(65_536, np.int64)
+    counts[-1] = 1
+    wide = PlaneHistogram(np.dtype(np.uint64), 65_536, big, big, counts, 1, 1, big, big)
+    assert wide.pixel_max == 2**64 - 1 and type(wide.pixel_max) is int
+
+
+def test_float_limits_must_be_numbers():
+    fields = dict(
+        dtype=np.dtype(np.float64),
+        bin_count=2,
+        counts=np.array([1, 1], np.int64),
+        total_pixel_count=2,
+        valid_pixel_count=2,
+    )
+    good = PlaneHistogram(
+        binning_min=np.float32(0), binning_max=1, pixel_min=0, pixel_max=1.0, **fields
+    )
+    assert all(type(v) is float for v in (good.binning_min, good.binning_max, good.pixel_min))
+    with pytest.raises(ValueError, match="must be a number"):
+        PlaneHistogram(binning_min="0", binning_max=1.0, pixel_min="0", pixel_max=1.0, **fields)
+    with pytest.raises(ValueError, match="beyond the float64 range"):
+        PlaneHistogram(
+            binning_min=0.0, binning_max=2**1100, pixel_min=0.0, pixel_max=2**1100, **fields
+        )
+
+
+@pytest.mark.parametrize(
+    "mean, std, message",
+    [
+        (None, 0, "must be a number"),
+        ("x", 0, "must be a number"),
+        (2**1100, 0, "beyond the float64 range"),
+        (1.0, 2**1100, "beyond the float64 range"),
+        (1.0, True, "must be a number"),
+    ],
+)
+def test_tail_values_are_refused_with_value_error(mean, std, message):
+    with pytest.raises(ValueError, match=message):
+        HistogramTail(1, mean, std)

@@ -142,9 +142,12 @@ def test_bin_offsets_keep_python_integers_for_numpy_limits():
     )
     python_limits = PlaneHistogram(np.dtype("uint16"), 4, 10, 20, counts, 11, 11, 10, 20)
     assert numpy_limits.integer_bin_limits() == python_limits.integer_bin_limits()
-    assert type(numpy_limits.integer_bin_limits()[0][0]) is np.int64
+    # #106: check_histogram converts NumPy integer limits exactly to int, as the reader gives
+    # them, so the two histograms are now the same (v0.7.0 kept np.int64 results).
+    assert type(numpy_limits.binning_min) is int
+    assert type(numpy_limits.integer_bin_limits()[0][0]) is int
     assert type(python_limits.integer_bin_limits()[0][0]) is int
-    assert type(numpy_limits.max_representative_error) is np.float64
+    assert type(numpy_limits.max_representative_error) is float
     assert type(python_limits.max_representative_error) is float
     assert numpy_limits.max_representative_error == python_limits.max_representative_error == 1.0
     np.testing.assert_array_equal(numpy_limits.representatives, python_limits.representatives)
@@ -217,8 +220,10 @@ def test_bin_offsets_keep_python_integers_for_a_numpy_bin_count():
     numpy_count = PlaneHistogram(np.dtype("uint16"), np.int64(4), 10, 20, counts, 11, 11, 10, 20)
     python_count = PlaneHistogram(np.dtype("uint16"), 4, 10, 20, counts, 11, 11, 10, 20)
     assert numpy_count.integer_bin_limits() == python_count.integer_bin_limits()
-    assert type(numpy_count.integer_bin_limits()[0][1]) is np.int64
-    assert type(numpy_count.max_representative_error) is np.float64
+    # #106: validate_bin_count gives a Python int, so no NumPy type reaches the results.
+    assert type(numpy_count.bin_count) is int
+    assert type(numpy_count.integer_bin_limits()[0][1]) is int
+    assert type(numpy_count.max_representative_error) is float
     assert numpy_count.representatives.tobytes() == python_count.representatives.tobytes()
     counts = np.zeros(65_536, np.int64)
     counts[[0, -1]] = 1

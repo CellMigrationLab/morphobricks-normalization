@@ -183,6 +183,13 @@ computed, built by a calling brick or read from the statistics file (module
 `integrity.py`); a histogram that breaks one is refused with `ValueError`, never clipped or
 filled in:
 
+- The statistics file reader's rules hold in memory too (#106): `dtype` is a supported pixel
+  type (bool, float16, complex refused), `bin_count` a Python or NumPy integer the type allows
+  (`validate_bin_count`; `2.0` refused), an integer plane's limits whole numbers (Python or
+  NumPy integers, converted exactly to `int`; `0.5`, `'0'` or a value outside the pixel type's
+  range refused) and a float plane's limits real numbers (converted to `float`). A tail's mean
+  and standard deviation are real numbers float64 holds (`None`, text or `2**1100` refused with
+  `ValueError`, never `TypeError` or `OverflowError`).
 - `counts` is a one-dimensional int64 array of `bin_count` non-negative values;
   `total_pixel_count` and `valid_pixel_count` are whole numbers from 0 to 2**63 − 1, with
   `valid ≤ total`; the bins and the two tails hold exactly the valid pixels (an exact

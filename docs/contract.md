@@ -443,6 +443,18 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
 
+### 2.3 The names other bricks import (issue #123)
+
+`tests/test_brick_api_surface.py` lists every name the calling bricks import from this package,
+at the module path they use (the package root or a submodule), generated from their imports and
+recording each brick's commit. Each name must exist at that path (in the module's `__all__` when
+the module has one, the root's names in the root's `__all__`), a name re-exported at the root must
+be the same object as in its module, and the signatures of `regions.check_region`,
+`contracts.refuse_resolver_version` (§3.5) and the three optical-density helpers of §3.6 are
+pinned. Removing or moving a listed name, or changing a pinned signature, is a breaking change:
+it needs the owner's approval, a plan §12 entry and a **Breaking** CHANGELOG entry. New names may
+be added; the table is regenerated when a brick imports a new one.
+
 ---
 
 ## 3. Methods

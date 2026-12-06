@@ -190,11 +190,11 @@ ADR 0008) without changing a histogram.
    `python tools/gates/gates.py --lower-baseline`, never raise it without the owner's decision.
    **What the gates cover here:** normalization ships only its Python API (no command line, no
    entry point, no notebook), so G9's wrapper and notebook checks and G10's route rows have
-   nothing to check; G3-G8 apply. **Not covered yet:** `optical_density.FLOOR` and
-   `ranges.DEFAULT_MIN_CENTRAL_BINS` are not registered (their values, 1 and 100, are too common
-   for G6's literal scan without the owner's `scan_value = false` decision), and G6 does not
-   scan tuple constants, so `ranges.CENTRAL_PERCENTILES`, a copy of
-   `settings.DEFAULT_PERCENTILE`, is held equal by review only.
+   nothing to check; G3-G8 apply. `optical_density.FLOOR` and `ranges.DEFAULT_MIN_CENTRAL_BINS`
+   are registered with `scan_value = false` (owner decision of 6 December 2026: their values, 1
+   and 100, are too common for G6's literal scan). G6 does not scan tuple constants: the percentile
+   default `(1.0, 99.8)` is written once, as `ranges.DEFAULT_PERCENTILE`, which `settings` imports
+   and `ranges.CENTRAL_PERCENTILES` names.
 
 ## 3. How we work
 

@@ -42,6 +42,7 @@ from .float_text import positive_zero
 from .issues import BIOLOGICAL_REPEAT_SCOPE, WARNING, Issue
 from .normalization import NORMAL_CONSISTENCY, percentile_name
 from .parameter_checks import checked_number
+from .ranges import DEFAULT_PERCENTILE
 from .scope_words import DEFAULT_SCOPE, SCOPES, canonical_scope
 
 IMAGE_TYPES = ("fluorescence", "rgb")
@@ -52,8 +53,6 @@ POOLING_WEIGHTS = ("pixels", "conditions")
 # experiment-v1 §8, A_SCOPE_INCOMPLETE): refuse (default), or pool the planes that have it,
 # the user's recorded choice of that subset.
 PARTIAL_CHANNELS = ("refuse", "planes_with_channel")
-DEFAULT_PERCENTILE = (1.0, 99.8)
-"""The percentile method's default; other bricks keep copies held equal by their own tests."""
 DEFAULTS_FILE = "defaults.toml"
 """The package-data file that declares every setting and its default (ADR 0011)."""
 

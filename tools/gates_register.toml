@@ -187,9 +187,6 @@ home = "morphobricks_normalization.time_series"
 what = "every time point's intensity distribution mapped onto the reference time point's"
 
 # --- G3, G6: scientific constants, each assigned once in its home -----------------------------
-# Not registered yet: optical_density.FLOOR (1.0) and ranges.DEFAULT_MIN_CENTRAL_BINS (100). Their
-# values are the ordinary 1 and the percent bound 100, so G6's literal scan reports every use of those
-# numbers (34 false findings); registering them needs scan_value = false, which needs an owner decision.
 
 [[constants]]
 name = "NORMAL_CONSISTENCY"
@@ -235,6 +232,22 @@ value = 50.0
 name = "MIN_REGION_OD"
 home = "morphobricks_normalization.optical_density"
 value = 0.01
+
+# Their values are the ordinary 1 and the percent bound 100, so the literal scan would report every
+# use of those numbers (34 false findings when tried); each is still assigned once, in its home.
+[[constants]]
+name = "FLOOR"
+home = "morphobricks_normalization.optical_density"
+value = 1.0
+scan_value = false
+why = "owner decision of 6 December 2026: 1.0 is too common to tell apart from other uses of 1"
+
+[[constants]]
+name = "DEFAULT_MIN_CENTRAL_BINS"
+home = "morphobricks_normalization.ranges"
+value = 100
+scan_value = false
+why = "owner decision of 6 December 2026: 100 is too common to tell apart from the percent bound 100"
 
 # --- G4: statistical primitives ---------------------------------------------------------------
 # The robust outlier rule of contract §7.2 is the median of absolute deviations of the other images'

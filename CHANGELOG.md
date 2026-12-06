@@ -28,6 +28,10 @@ No change of behaviour, output or API: development tooling only.
   private base class; each keeps its own rank rule and totals (pixel counts: integer rank;
   weights: float comparison). `checks.py` and `settings.py` check their numeric settings with
   one `parameter_checks.checked_number`, with the same messages.
+- **The percentile default `(1.0, 99.8)` is written once**, as `ranges.DEFAULT_PERCENTILE`
+  (owner decision of 6 December 2026); `settings.DEFAULT_PERCENTILE` is the same object, imported,
+  and `ranges.CENTRAL_PERCENTILES` names it. `optical_density.FLOOR` and
+  `ranges.DEFAULT_MIN_CENTRAL_BINS` are registered with `scan_value = false` (same decision).
 
 ## v0.10.0 (2026-12-02)
 

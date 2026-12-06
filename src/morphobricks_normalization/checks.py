@@ -414,9 +414,7 @@ def _beyond(
     return (reference, deviation, distance) if distance > limit else None
 
 
-def _leave_one_out(
-    values: list[float], limit: float
-) -> list[tuple[float, float, float] | None]:
+def _leave_one_out(values: list[float], limit: float) -> list[tuple[float, float, float] | None]:
     """:func:`_compare` of every value with all the others, in O(N log N) (issue #24).
 
     Each value's reference and MAD are read from the sorted values (and the sorted

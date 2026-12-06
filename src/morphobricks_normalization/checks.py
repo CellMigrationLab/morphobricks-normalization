@@ -30,7 +30,6 @@ image without the channel is neither compared nor counted.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -49,6 +48,7 @@ from .issues import (
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
+from .parameter_checks import checked_number
 from .summaries import ImageSummary, IncompatibleSummariesError
 
 _KEYS = ("library_version", "outlier_limit", "saturation_limit", "min_images")
@@ -109,13 +109,13 @@ class IntensityCheckSettings:
     min_images: int = 5
 
     def __post_init__(self) -> None:
-        outlier_limit = _number(self.outlier_limit, "outlier_limit")
+        outlier_limit = checked_number(self.outlier_limit, "outlier_limit")
         if not outlier_limit > 0:
             raise ValueError(
                 f"outlier_limit must be a positive number of robust deviations; got "
                 f"{self.outlier_limit!r}."
             )
-        saturation_limit = _number(self.saturation_limit, "saturation_limit")
+        saturation_limit = checked_number(self.saturation_limit, "saturation_limit")
         if not 0 <= saturation_limit < 1:
             raise ValueError(
                 "saturation_limit must be a fraction of the pixels, at least 0 and below 1 "
@@ -454,13 +454,3 @@ def _ordinal(q: float) -> str:
 
 def _text(value: float) -> str:
     return f"{value:.6g}"
-
-
-def _number(value: Any, name: str) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        number = math.nan
-    if not math.isfinite(number):
-        raise ValueError(f"{name} must be a number; got {value!r}.")
-    return number

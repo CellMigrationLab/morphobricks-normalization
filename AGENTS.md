@@ -186,15 +186,15 @@ ADR 0008) without changing a histogram.
    `tools/check.py` and in CI (job `gates`: G1 on the test report, G2 against the base branch).
    A new formula, edge rule or scientific constant goes into `tools/gates_register.toml`, with
    its home, before it is used anywhere else. The gates' baseline (`tools/gates_baseline.json`,
-   first written by the audit of 6 December 2026) only shrinks: lower it with
+   first written by the audit of 6 December 2026, empty since its four duplicates were merged) only shrinks: lower it with
    `python tools/gates/gates.py --lower-baseline`, never raise it without the owner's decision.
    **What the gates cover here:** normalization ships only its Python API (no command line, no
    entry point, no notebook), so G9's wrapper and notebook checks and G10's route rows have
-   nothing to check; G3-G8 apply. **Not covered yet:** `optical_density.FLOOR` and
-   `ranges.DEFAULT_MIN_CENTRAL_BINS` are not registered (their values, 1 and 100, are too common
-   for G6's literal scan without the owner's `scan_value = false` decision), and G6 does not
-   scan tuple constants, so `ranges.CENTRAL_PERCENTILES`, a copy of
-   `settings.DEFAULT_PERCENTILE`, is held equal by review only.
+   nothing to check; G3-G8 apply. `optical_density.FLOOR` and `ranges.DEFAULT_MIN_CENTRAL_BINS`
+   are registered with `scan_value = false` (owner decision of 6 December 2026: their values, 1
+   and 100, are too common for G6's literal scan). G6 does not scan tuple constants: the percentile
+   default `(1.0, 99.8)` is written once, as `ranges.DEFAULT_PERCENTILE`, which `settings` imports
+   and `ranges.CENTRAL_PERCENTILES` names.
 
 ## 3. How we work
 

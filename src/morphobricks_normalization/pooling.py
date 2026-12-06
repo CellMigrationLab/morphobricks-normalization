@@ -71,7 +71,83 @@ class PooledStatistics:
     max_representative_error: float
 
 
-class PooledHistogram:
+class _HistogramStatistics:
+    """The statistics :class:`PooledHistogram` and :class:`WeightedHistogram` share.
+
+    A subclass sets ``values`` (sorted representatives), ``_frequencies`` (their counts or
+    weights), ``bin_values`` and ``_bin_frequencies`` (the bins alone, without the tails),
+    ``tails``, ``_cumulative`` and ``_total``, and defines :meth:`_index` and
+    :meth:`_mad_total`. Each keeps its own rank rule (an integer rank for pixel counts, a
+    float comparison for weights) and its own totals, so the numbers are those each class
+    computed before this base existed, bit for bit.
+    """
+
+    values: np.ndarray
+    _frequencies: np.ndarray
+    bin_values: np.ndarray
+    _bin_frequencies: np.ndarray
+    tails: list[tuple[float, float, float]]
+    _cumulative: np.ndarray
+    _total: float
+
+    @staticmethod
+    def _index(cumulative: np.ndarray, total: float, q: float) -> int:
+        """Return the position of the ``q`` percentile in ``cumulative`` of ``total``."""
+        raise NotImplementedError
+
+    def _mad_total(self, cumulative: np.ndarray) -> float:
+        """Return the total the MAD's percentile is taken of, given the reordered ``cumulative``."""
+        raise NotImplementedError
+
+    @property
+    def mean(self) -> float:
+        """Weighted mean; pixels outside the bins count by their tail's mean."""
+        return _mean_with_tails(self.bin_values, self._bin_frequencies, self.tails, self._total)
+
+    @property
+    def std(self) -> float:
+        """Weighted population standard deviation; tails count with their moments."""
+        return _std_with_tails(
+            self.bin_values, self._bin_frequencies, self.tails, self._total, self.mean
+        )
+
+    def percentile(self, q: float) -> float:
+        """Inverse-CDF percentile, ``q`` in percent (0-100)."""
+        _check_percent(q)
+        return float(self.values[self._index(self._cumulative, self._total, q)])
+
+    def linear_percentile(self, q: float) -> float:
+        """Percentile with NumPy's default linear interpolation, ``q`` in percent (0-100).
+
+        For a :class:`PooledHistogram`, the value ``np.percentile(pixels, q)`` gives for the
+        pooled pixels, bit for bit when every histogram is exact (one value per bin); used by
+        the RGB method (contract §3.3). The fluorescence methods use :meth:`percentile`.
+
+        For a :class:`WeightedHistogram` (N49), NumPy's linear rule with the cumulative weights
+        as positions: the values are placed as if each were repeated by its weight, and the
+        total weight ``W`` takes the place of the pixel count, so the result depends on the
+        scale of the weights (``fit`` gives each pixel of the largest condition weight 1).
+        With all weights 1 the result equals :class:`PooledHistogram`'s of the same planes
+        exactly.
+        """
+        _check_percent(q)
+        return _linear_percentile(self.values, self._cumulative, self._total, q)
+
+    @property
+    def median(self) -> float:
+        """50th percentile."""
+        return self.percentile(50)
+
+    @property
+    def mad(self) -> float:
+        """Median absolute deviation from the median (unscaled)."""
+        deviations = np.abs(self.values - self.median)
+        order = np.argsort(deviations, kind="stable")
+        cumulative = np.cumsum(self._frequencies[order])
+        return float(deviations[order][self._index(cumulative, self._mad_total(cumulative), 50)])
+
+
+class PooledHistogram(_HistogramStatistics):
     """Pixel counts of several planes merged into one weighted value list.
 
     Parameters
@@ -155,53 +231,17 @@ class PooledHistogram:
             self.bin_values, self.bin_counts = _merge(bin_values, bin_weights)
         else:
             self.bin_values, self.bin_counts = self.values, self.counts
+        self._frequencies, self._bin_frequencies = self.counts, self.bin_counts
+        self._total = self.pixel_count
 
-    @property
-    def mean(self) -> float:
-        """Count-weighted mean; pixels outside the bins count by their tail's mean."""
-        if self.tails:
-            return _mean_with_tails(self.bin_values, self.bin_counts, self.tails, self.pixel_count)
-        return _mean_with_tails(self.values, self.counts, [], self.pixel_count)
+    @staticmethod
+    def _index(cumulative: np.ndarray, total: float, q: float) -> int:
+        """Return the entry of the integer rank ``ceil(q / 100 * total)`` (at least 1)."""
+        return _inverse_cdf_index(cumulative, total, q)
 
-    @property
-    def std(self) -> float:
-        """Count-weighted population standard deviation; tails count with their moments."""
-        if self.tails:
-            return _std_with_tails(
-                self.bin_values, self.bin_counts, self.tails, self.pixel_count, self.mean
-            )
-        return _std_with_tails(self.values, self.counts, [], self.pixel_count, self.mean)
-
-    def percentile(self, q: float) -> float:
-        """Inverse-CDF percentile, ``q`` in percent (0-100)."""
-        if not 0 <= q <= 100:
-            raise ValueError(f"Percentiles must be between 0 and 100; got {q}.")
-        return float(self.values[_inverse_cdf_index(self._cumulative, self.pixel_count, q)])
-
-    def linear_percentile(self, q: float) -> float:
-        """Percentile with NumPy's default linear interpolation, ``q`` in percent (0-100).
-
-        The value ``np.percentile(pixels, q)`` gives for the pooled pixels,
-        bit for bit when every histogram is exact (one value per bin); used by
-        the RGB method (contract §3.3). The fluorescence methods use
-        :meth:`percentile`.
-        """
-        if not 0 <= q <= 100:
-            raise ValueError(f"Percentiles must be between 0 and 100; got {q}.")
-        return _linear_percentile(self.values, self._cumulative, self.pixel_count, q)
-
-    @property
-    def median(self) -> float:
-        """50th percentile."""
-        return self.percentile(50)
-
-    @property
-    def mad(self) -> float:
-        """Median absolute deviation from the median (unscaled)."""
-        deviations = np.abs(self.values - self.median)
-        order = np.argsort(deviations, kind="stable")
-        cumulative = np.cumsum(self.counts[order])
-        return float(deviations[order][_inverse_cdf_index(cumulative, self.pixel_count, 50)])
+    def _mad_total(self, cumulative: np.ndarray) -> float:
+        """Return the exact pixel count."""
+        return self.pixel_count
 
     def summary(self, percentiles: Sequence[float] = DEFAULT_PERCENTILES) -> PooledStatistics:
         """Return the standard set of statistics for this group."""
@@ -229,7 +269,7 @@ def _merge(values: list[np.ndarray], counts: list[np.ndarray]) -> tuple[np.ndarr
     return merged, total
 
 
-class WeightedHistogram:
+class WeightedHistogram(_HistogramStatistics):
     """Several pooled histograms added with a weight each (contract §4.3).
 
     Every pixel of ``parts[i]`` counts ``weights[i]`` times. The statistics are
@@ -291,57 +331,17 @@ class WeightedHistogram:
             self.bin_weights = np.bincount(inverse, weights=scaled, minlength=merged.size)
         else:
             self.bin_values, self.bin_weights = self.values, self.weights
+        self._frequencies, self._bin_frequencies = self.weights, self.bin_weights
+        self._total = self.total_weight
 
-    @property
-    def mean(self) -> float:
-        """Weighted mean; pixels outside the bins count by their tail's mean."""
-        if self.tails:
-            return _mean_with_tails(
-                self.bin_values, self.bin_weights, self.tails, self.total_weight
-            )
-        return _mean_with_tails(self.values, self.weights, [], self.total_weight)
+    @staticmethod
+    def _index(cumulative: np.ndarray, total: float, q: float) -> int:
+        """Return the first entry whose cumulative weight reaches ``q / 100 * total``."""
+        return _weighted_index(cumulative, total, q)
 
-    @property
-    def std(self) -> float:
-        """Weighted population standard deviation; tails count with their moments."""
-        if self.tails:
-            return _std_with_tails(
-                self.bin_values, self.bin_weights, self.tails, self.total_weight, self.mean
-            )
-        return _std_with_tails(self.values, self.weights, [], self.total_weight, self.mean)
-
-    def percentile(self, q: float) -> float:
-        """Weighted inverse-CDF percentile, ``q`` in percent (0-100)."""
-        if not 0 <= q <= 100:
-            raise ValueError(f"Percentiles must be between 0 and 100; got {q}.")
-        return float(self.values[_weighted_index(self._cumulative, self.total_weight, q)])
-
-    def linear_percentile(self, q: float) -> float:
-        """Weighted linear-interpolation percentile, ``q`` in percent (0-100) (N49).
-
-        NumPy's linear rule with the cumulative weights as positions: the
-        values are placed as if each were repeated by its weight, and the
-        total weight ``W`` takes the place of the pixel count, so the result
-        depends on the scale of the weights (``fit`` gives each pixel of the
-        largest condition weight 1). With all weights 1 the result equals
-        :meth:`PooledHistogram.linear_percentile` of the same planes exactly.
-        """
-        if not 0 <= q <= 100:
-            raise ValueError(f"Percentiles must be between 0 and 100; got {q}.")
-        return _linear_percentile(self.values, self._cumulative, self.total_weight, q)
-
-    @property
-    def median(self) -> float:
-        """Weighted 50th percentile."""
-        return self.percentile(50)
-
-    @property
-    def mad(self) -> float:
-        """Weighted median absolute deviation from the weighted median (unscaled)."""
-        deviations = np.abs(self.values - self.median)
-        order = np.argsort(deviations, kind="stable")
-        cumulative = np.cumsum(self.weights[order])
-        return float(deviations[order][_weighted_index(cumulative, cumulative[-1], 50)])
+    def _mad_total(self, cumulative: np.ndarray) -> float:
+        """Return the reordered cumulative weight's last entry (its own float64 rounding)."""
+        return cumulative[-1]
 
 
 def pooled_statistics(
@@ -440,6 +440,12 @@ def _channel_histogram(record: PlaneRecord, channel: str | None) -> PlaneHistogr
             )
         return record.histograms[0]
     return record.channel_histogram(channel)
+
+
+def _check_percent(q: float) -> None:
+    """Refuse a percentile outside 0-100 (in percent)."""
+    if not 0 <= q <= 100:
+        raise ValueError(f"Percentiles must be between 0 and 100; got {q}.")
 
 
 def _inverse_cdf_index(cumulative: np.ndarray, total: int, q: float) -> int:

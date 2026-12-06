@@ -36,9 +36,13 @@ from .issues import NARROW_HISTOGRAM_RANGE, WARNING, Issue
 HISTOGRAM_RANGES = ("minmax", "robust")
 DEFAULT_ROBUST_QUANTILES = (0.01, 99.99)
 DEFAULT_MIN_CENTRAL_BINS = 100
-# The central range of the check: the default percentiles of the percentile method
-# (settings.DEFAULT_PERCENTILE, not imported: settings imports this module's users).
-CENTRAL_PERCENTILES = (1.0, 99.8)
+DEFAULT_PERCENTILE = (1.0, 99.8)
+"""The percentile method's default; other bricks keep copies held equal by their own tests.
+
+Defined here, not in :mod:`settings` (which imports it): this module is imported by the
+modules :mod:`settings` itself imports, so the value can only live once on this side."""
+# The central range of the check: the default percentiles of the percentile method.
+CENTRAL_PERCENTILES = DEFAULT_PERCENTILE
 
 _KEYS = ("library_version", "histogram_range", "robust_quantiles", "min_central_bins")
 # Planes named in one warning before the rest are counted.

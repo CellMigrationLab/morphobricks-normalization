@@ -1,4 +1,4 @@
-"""Checks of normalization parameters: offsets, scales, scope (contract §8).
+"""Checks of normalization parameters (offsets, scales, scope; contract §8) and numeric settings.
 
 Channel IDs are checked by :mod:`~morphobricks_normalization.channels`.
 
@@ -15,6 +15,25 @@ import math
 from collections.abc import Iterable
 
 from .scope_words import canonical_scope
+
+
+def checked_number(value: object, name: str, *, positive: bool = False) -> float:
+    """Return a setting's value as a finite float (above 0 when ``positive``), else refuse it.
+
+    Raises
+    ------
+    ValueError
+        ``"<name> must be a number; got <value>."`` (``a positive number`` when ``positive``),
+        for a value ``float`` cannot read, that is not finite or, when ``positive``, not above 0.
+    """
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = math.nan
+    if not math.isfinite(number) or (positive and number <= 0):
+        kind = "a positive number" if positive else "a number"
+        raise ValueError(f"{name} must be {kind}; got {value!r}.")
+    return number
 
 
 def check_offset_scale(offset: float, scale: float, where: str) -> None:

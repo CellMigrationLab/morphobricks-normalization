@@ -63,6 +63,8 @@ src/morphobricks_normalization/
                     their means for percentiles and by their moments for mean and std;
                     WeightedHistogram: histograms added with a weight each (Milestone 2);
                     linear_percentile: NumPy's linear interpolation (Milestone 3)
+  weighted_ranks.py exact ranks of WeightedHistogram with whole-number or Fraction weights:
+                    weights L / n_c as integer sums (int64, or Python integers), #128
   normalization.py  NormalizationParameters (offset, scale) and the four linear methods
   settings.py       NormalizationSettings (to_settings; to_dict/from_dict removed in
                     v0.10.0), check_settings, MethodNotAllowedError, DEFAULT_PERCENTILE, and

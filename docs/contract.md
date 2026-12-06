@@ -971,6 +971,18 @@ At the `plane` scope `per_time_point` is reset to `false`: a plane is one time p
 | `pixels` (default) | The group's histograms are added: each pixel counts once (§1.2.3) |
 | `conditions` | Each condition's histograms in the group are added, then scaled by `1 / n_condition` (its valid pixel count), so every condition has total weight 1; percentiles, mean, standard deviation, median and MAD use these weights (percentile: smallest representative whose cumulative weight reaches `q/100` of the total; for `rgb`, the weighted linear rule of §3.3) |
 
+The order statistics (percentiles, median, MAD and the linear rule of §3.3) use the weights
+exactly (#128): the weight `reference / n_c` of condition `c` is `k_c · s` with `k_c = L / n_c`,
+`L` the least common multiple of the conditions' pixel counts, and `s = reference / L`, so the
+cumulative weights are integer sums (int64, or Python integers past `2**63 − 1`) and a cumulative
+weight exactly at `q/100` of the total is never rounded past it. The rank is §1.2.3's
+`ceil(q/100 · T)` of the integer total `T = Σ k_c · n_c` (in float64, as for `pixels`, while `T`
+fits an int64; the exact product of the float64 `q/100` and `T` beyond). The linear rule's
+positions are `k`-sums times `s`; `h = (W − 1)·q/100` is NumPy's float64 product when `W` is a
+whole number up to `2**53`, the exact product otherwise, with `h − floor(h)` rounded once. With
+equal pixel counts every `k_c` is 1, so these are the numbers of `pixels` exactly. The mean and
+standard deviation keep the float64 weights `reference / n_c` (their bits are unchanged).
+
 Minimum and maximum do not depend on the weights. At the `fov`, `plane` and `patch` scopes, and in a
 group with a single condition, both options give identical parameters. `normalization_exact`
 keeps its meaning (§1.2.4): weights do not make a histogram inexact.

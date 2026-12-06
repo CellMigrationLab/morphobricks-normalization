@@ -63,7 +63,7 @@ edge_rules = "percentiles outside 0-100 refused; linear_percentile equals np.per
 name = "WeightedHistogram"
 home = "morphobricks_normalization.pooling"
 what = "several pooled histograms added with a weight each (contract §4.3)"
-edge_rules = "with all weights 1, linear_percentile equals PooledHistogram.linear_percentile exactly"
+edge_rules = "with all weights 1, linear_percentile equals PooledHistogram.linear_percentile exactly; whole-number or Fraction weights rank exactly (weighted_ranks, #128)"
 
 [[math]]
 name = "pooled_statistics"

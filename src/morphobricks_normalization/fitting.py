@@ -28,6 +28,7 @@ and B.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from fractions import Fraction
 
 import numpy as np
 
@@ -404,7 +405,9 @@ def _pool(
     if not parts:
         return PooledHistogram(_channel_histograms(items, channels))  # raises NoValidPixelsError
     reference = max(part.pixel_count for part in parts)
-    return WeightedHistogram(parts, [reference / part.pixel_count for part in parts])
+    # Exact fractions (#128): the order statistics rank with whole-number weights L / n_c,
+    # while the mean and std use float(reference / n_c), the same float64 as before.
+    return WeightedHistogram(parts, [Fraction(reference, part.pixel_count) for part in parts])
 
 
 def _channel_parameters(

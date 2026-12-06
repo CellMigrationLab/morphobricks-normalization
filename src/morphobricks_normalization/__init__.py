@@ -27,6 +27,7 @@ from .normalization import (
     robust_z_score,
     z_score,
 )
+from .normalization_request import NormalizationRequest, resolve_normalization_request
 from .parquet_io import (
     PlaneHistogramTable,
     content_sha256,
@@ -99,6 +100,7 @@ __all__ = [
     "MethodNotAllowedError",
     "NoValidPixelsError",
     "NormalizationParameters",
+    "NormalizationRequest",
     "NormalizationSettings",
     "Parameters",
     "PlaneHistogram",
@@ -141,6 +143,7 @@ __all__ = [
     "read_plane_histogram_table",
     "read_plane_histograms",
     "read_with_content_sha256",
+    "resolve_normalization_request",
     "rgb_percentile",
     "robust_z_score",
     "scope_groups",

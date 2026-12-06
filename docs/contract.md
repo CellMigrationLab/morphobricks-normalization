@@ -423,6 +423,7 @@ settings = load_settings(path_or_mapping)                # §8.3; None: the defa
 settings = update_settings(settings, {"common": {"scope": "fov"}})
 save_settings(settings, path)                            # whole, TOML (JSON by suffix)
 run = NormalizationSettings(**request_parameters(settings))
+request = resolve_normalization_request({"method": "zscore", "scope": "fov"})  # §8.4
 summaries = image_summaries(records, percentile=(1.0, 99.8))  # §7.1
 row = summaries[0].to_row()                              # dict of the §7.1 columns
 issues = intensity_checks(summaries, settings=None)      # §7.2, IntensityCheckSettings
@@ -1331,6 +1332,40 @@ when it was written, so an old run configuration keeps its meaning. With `biolog
 calling brick also records which `experiment_design.csv` it used (name and SHA-256), and the
 statistics file's name, `schema_version` and SHA-256. Raw patches are normalized on load from
 the row's columns alone.
+
+### 8.4 Resolving a normalization request (issue #118)
+
+`resolve_normalization_request(request) -> NormalizationRequest(settings, clip)` is the one
+checker and completer of a calling brick's `normalization` request (a provider request's
+parameter, a config section). `request` is a mapping of some of `REQUEST_KEYS`: the settings'
+keys of §8.3, `percentiles` as another spelling of `percentile` (both at once are refused), and
+`clip`; or None. Every missing setting takes its `defaults.toml` default through `load_settings`
+(the same values as a settings file without the key), every value is checked by
+`NormalizationSettings` (its refusals and messages unchanged, options the method or scope does not
+use reset), and `clip` is None unless given, then checked by the clip rule of `Parameters.apply`
+(two finite numbers, `low < high`). A key that is not one of `REQUEST_KEYS` is refused, naming it:
+a key of the calling brick's own (`patch_region`) is removed by the caller first. Nothing else is
+decided by the calling brick; `settings.method_name` is the written method name.
+
+The divergences of the three hand-written copies it resolves (the audit of issue #118 read
+CellPatcher `eed15cd`, MorphoEmbed `a996560` and MorphoFeature `863f62e`; this table was checked
+against CellPatcher `67909b2`, MorphoEmbed `21e456f` and MorphoFeature `3b5853a`):
+
+| Question | CellPatcher | MorphoEmbed | MorphoFeature | Resolved here |
+|---|---|---|---|---|
+| Default scope | `image` at `eed15cd` (issue #118), `biological_repeat` at `67909b2` | `biological_repeat` | `biological_repeat` | `biological_repeat` (`defaults.toml`); `image` read as `fov` with a `DeprecationWarning` (MorphoEmbed and MorphoFeature refused it) |
+| Default clip | none | `[0, 1]` for `percentile` and `minmax`, none for the z-scores | the same as MorphoEmbed | none for every method (N19): a clip is the user's recorded choice; a brick that wants `[0, 1]` requests it |
+| A z-score clip with `low >= 0` | accepted | refused | accepted | accepted (two finite numbers, `low < high`) |
+| Default percentiles | `DEFAULT_PERCENTILE` | its own copy `(1.0, 99.8)` | its own `DEFAULT_LOW`, `DEFAULT_HIGH` or the provider's declared values | `(1.0, 99.8)`, `ranges.DEFAULT_PERCENTILE` (a provider's own declared default is the provider's request value) |
+| Key of the percentiles | `percentile` | `percentiles` | `percentiles` | either, once |
+| Percentiles with another method | checked, then reset by `NormalizationSettings` | refused | checked, unused | reset, as `NormalizationSettings` does |
+| Unknown key | refused by the config | refused | ignored | refused |
+| Methods, scopes, pooling weights, `partial_channels` | copied lists | copied lists | copied lists | `NormalizationSettings`' own |
+| Method display name | the brick's | `percentile {low:g}-{high:g}` | the brick's | `settings.method_name` (exact percentiles, §3.1) |
+
+A number given as a boolean or as text that `float()` reads (`True`, `"99"`) is accepted as
+`NormalizationSettings` accepts it today, where the copies refused it; tightening that is a
+change of `NormalizationSettings` for the owner, not of the resolver.
 
 ---
 

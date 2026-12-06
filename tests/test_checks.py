@@ -12,6 +12,7 @@ from morphobricks_normalization import (
     IntensityCheckSettings,
     Issue,
     PlaneRecord,
+    checks,
     compute_plane_histogram,
     image_summaries,
     intensity_checks,
@@ -431,3 +432,23 @@ def test_summaries_with_different_percentiles_are_refused(odd, odd_first):
 def test_summaries_with_the_same_percentiles_are_accepted():
     summaries = [_direct(f"img_{i}.tif", 1, percentile=(5.0, 95.0)) for i in range(5)]
     assert intensity_checks(summaries) == []
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_leave_one_out_equals_comparing_each_image_with_the_others(seed: int) -> None:
+    # Issue #24: the O(N log N) route gives _compare's result with every other value, bit for bit.
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(2, 60))
+    values = [
+        rng.normal(size=n),
+        rng.integers(0, 4, size=n).astype(float),
+        np.full(n, 7.0),
+        rng.normal(size=n) * 1e300,
+        np.round(rng.normal(size=n), 1),  # may hold -0.0: the direct route
+        np.append(rng.normal(size=n - 1), np.inf),  # not finite: the direct route
+    ][seed % 6].tolist()
+    for limit in (0.0, 1.0, 3.5):
+        direct = [
+            checks._compare(v, values[:i] + values[i + 1 :], limit) for i, v in enumerate(values)
+        ]
+        assert repr(checks._leave_one_out(values, limit)) == repr(direct)

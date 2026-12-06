@@ -11,7 +11,7 @@ from ._version import __version__
 from .channels import check_channel_id, check_channel_ids
 from .checks import IntensityCheckSettings, intensity_checks, unchecked_channels
 from .dtypes import UnsupportedDtypeError, default_bin_count
-from .fitting import ChannelScopeIncompleteError, Parameters, fit
+from .fitting import ChannelScopeIncompleteError, Parameters, fit, scope_incomplete
 from .histogram import (
     HistogramTail,
     PlaneHistogram,
@@ -144,6 +144,7 @@ __all__ = [
     "rgb_percentile",
     "robust_z_score",
     "scope_groups",
+    "scope_incomplete",
     "summary_columns",
     "unchecked_channels",
     "write_plane_histograms",

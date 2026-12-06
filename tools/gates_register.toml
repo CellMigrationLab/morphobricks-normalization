@@ -76,6 +76,12 @@ home = "morphobricks_normalization.fitting"
 what = "the settings' normalization method fitted to one group, channel by channel ID"
 edge_rules = "a channel only some rows have is refused unless partial_channels = planes_with_channel"
 
+[[math]]
+name = "scope_incomplete"
+home = "morphobricks_normalization.fitting"
+what = "the A_SCOPE_INCOMPLETE refusal fit would raise for a group's channel presence, without pooling (#96)"
+edge_rules = "fit's own code path (_record_scope): RGB rows exempt; None with partial_channels = planes_with_channel"
+
 # Normalization methods (contract §3)
 [[math]]
 name = "min_max"

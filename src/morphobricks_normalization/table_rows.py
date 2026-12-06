@@ -387,7 +387,14 @@ def _limit(text: str, dtype_name: str, where: tuple) -> int | float:
     dtype = _SUPPORTED[dtype_name]
     if is_integer(dtype):
         info = np.iinfo(dtype)
-        if _INTEGER_TEXT.fullmatch(text) and text != "-0" and info.min <= int(text) <= info.max:
+        # At most 20 digits and a sign: int() of a longer text may exceed Python's limit on
+        # digits and raise a ValueError of its own instead of this refusal.
+        if (
+            len(text) <= 21
+            and _INTEGER_TEXT.fullmatch(text)
+            and text != "-0"
+            and info.min <= int(text) <= info.max
+        ):
             return int(text)
         expected = f"a decimal integer in {info.min}..{info.max}, no leading zero or '+'"
     else:

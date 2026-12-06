@@ -55,17 +55,14 @@ from .dtypes import check_supported, default_bin_count, is_integer, validate_bin
 from .integer_bins import (
     counts_from_per_value,
     integer_bin_index,
+    integer_bin_indexer,
     integer_bin_offsets,
-    search_starts,
 )
 from .integer_representatives import beyond_float_exact, integer_representatives, wide_integer_error
 from .integrity import check_histogram, check_tail, checked_blocks
 from .ranges import CENTRAL_PERCENTILES, HistogramSettings, RangeCheck
 from .tail_moments import TailMoments, centred_moments, counted_sums
 
-# Above this many distinct values, integer planes are binned with a search over
-# bin starts instead of a full per-value count.
-_PER_VALUE_COUNT_LIMIT = 2**24
 # Radix selection resolves this many bits of the ordered pixel bits per pass.
 _DIGIT_BITS = 16
 _DIGIT_VALUES = 1 << _DIGIT_BITS
@@ -362,9 +359,7 @@ def estimate_histogram_memory(
     """Estimate the temporary memory :func:`compute_plane_histogram` needs, in bytes.
 
     Covers the arrays created while binning, not the plane itself. It is an
-    upper estimate: integer planes allow for the widest per-value count table
-    (used when a plane holds up to 2**24 distinct values), whatever the actual
-    range of the plane turns out to be. The robust range and the range check
+    upper estimate. The robust range and the range check
     (``range_check=True``, :func:`histogram_with_range_check`) add the arrays of
     the quantile search for types wider than 16 bits.
 
@@ -384,11 +379,9 @@ def estimate_histogram_memory(
     # Bin counts, limits and representatives: a few float64/int64 arrays per bin.
     per_bin = 4 * 8 * n
     if is_integer(dt):
-        # Either up to four 8-byte arrays per pixel (ordered copy, offsets, bin index), or
-        # two per pixel while the per-value count table and its lookups (four 8-byte
-        # arrays per value) exist.
-        table = min(2 ** (dt.itemsize * 8), _PER_VALUE_COUNT_LIMIT)
-        estimate = max(4 * 8 * pixel_count, 2 * 8 * pixel_count + 4 * 8 * table) + per_bin
+        # Up to four 8-byte arrays per pixel (ordered copy, offsets, their product with
+        # the bin count, bin index); no table per value, whatever the plane's range (#29).
+        estimate = 4 * 8 * pixel_count + per_bin
     else:
         # Finite mask, float64 copy, two scaled temporaries and the bin index.
         estimate = (1 + 4 * 8) * pixel_count + per_bin
@@ -605,11 +598,9 @@ def _integer_bins(
     under: TailMoments,
     over: TailMoments,
 ) -> np.ndarray:
-    """Count integer pixels into bins: per value up to 2**24 values, else by searching starts."""
-    width = hi + 1 - lo
+    """Count integer pixels into bins, each found from its offset (:func:`integer_bin_indexer`)."""
     origin = _as_ordered_uint64(np.array([lo], dtype=dtype))[0]
-    per_value = np.zeros(width, dtype=np.int64) if width <= _PER_VALUE_COUNT_LIMIT else None
-    bin_starts = search_starts(width, n) if per_value is None else None
+    bin_of = integer_bin_indexer(hi + 1 - lo, n)
     counts = np.zeros(n, dtype=np.int64)
     for values in checked_blocks(blocks(), dtype):
         if values.size == 0:
@@ -620,16 +611,7 @@ def _integer_bins(
             values = _split_tails(values, lo, hi, under, over)
             if values.size == 0:
                 continue
-        offsets = _as_ordered_uint64(values) - origin
-        if per_value is not None:
-            # Count over the block's own range only, so that many blocks stay cheap.
-            first, last = int(offsets.min()), int(offsets.max())
-            per_value[first : last + 1] += np.bincount((offsets - np.uint64(first)).astype(np.intp))
-        else:
-            index = np.searchsorted(bin_starts, offsets, side="right") - 1
-            counts += np.bincount(index, minlength=n)
-    if per_value is not None:
-        counts = counts_from_per_value(per_value, n)
+        counts += np.bincount(bin_of(_as_ordered_uint64(values) - origin), minlength=n)
     return counts
 
 

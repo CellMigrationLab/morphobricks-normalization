@@ -10,6 +10,8 @@ step can overflow, and from the exact Python integers of v0.7.0 everywhere else
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 
 INT64_STARTS_LIMIT = 2**62
@@ -89,6 +91,24 @@ def counts_from_per_value(per_value: np.ndarray, bin_count: int) -> np.ndarray:
     bin_of_value = np.searchsorted(np.array(starts[:-1]), np.arange(width), side="right")
     counts = np.bincount(bin_of_value - 1, weights=per_value, minlength=bin_count)
     return np.rint(counts).astype(np.int64)
+
+
+def integer_bin_indexer(width: int, bin_count: int) -> Callable[[np.ndarray], np.ndarray]:
+    """Return a function giving the bin of every offset ``0 .. width - 1`` (uint64), as intp.
+
+    The bins of :func:`integer_bin_index`, for arrays. With no more values than bins an
+    offset is its own bin. Otherwise ``offset * bin_count // width`` in uint64 wherever
+    ``bin_count * width`` is below :data:`INT64_STARTS_LIMIT` (no product can overflow), which
+    needs no table of per-value counts however wide the range is (#29); beyond it (64-bit
+    planes with a wide range) a search over the exact bin starts.
+    """
+    if width <= bin_count:
+        return lambda offsets: offsets.astype(np.intp)
+    if bin_count * width < INT64_STARTS_LIMIT:
+        n, w = np.uint64(bin_count), np.uint64(width)
+        return lambda offsets: (offsets * n // w).astype(np.intp)
+    starts = search_starts(width, bin_count)
+    return lambda offsets: np.searchsorted(starts, offsets, side="right") - 1
 
 
 def integer_bin_index(offset: int, width: int, bin_count: int) -> int:

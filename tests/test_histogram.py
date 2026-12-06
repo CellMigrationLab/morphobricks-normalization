@@ -16,6 +16,12 @@ from morphobricks_normalization import (
     write_plane_histograms,
 )
 from morphobricks_normalization import histogram as histogram_module
+from morphobricks_normalization.integer_bins import (
+    counts_from_per_value,
+    integer_bin_indexer,
+    integer_bin_starts,
+    search_starts,
+)
 
 rng = np.random.default_rng(42)
 
@@ -77,14 +83,53 @@ def test_wide_integers_over_their_full_range(dtype):
     assert np.all(np.isfinite(hist.representatives))
 
 
-@pytest.mark.parametrize("dtype", [np.int32, np.uint64])
-def test_per_value_and_search_paths_agree(monkeypatch, dtype):
-    # 8- and 16-bit planes are always counted per value; wider ones may use either path.
-    plane = rng.integers(0, 40_000, (64, 64)).astype(dtype)
-    fast = compute_plane_histogram(plane, 1000)
-    monkeypatch.setattr(histogram_module, "_PER_VALUE_COUNT_LIMIT", 0)
-    slow = compute_plane_histogram(plane, 1000)
-    np.testing.assert_array_equal(fast.counts, slow.counts)
+def _per_value_route(offsets, width, n):
+    """The counts of the per-value table used up to 2**24 values before #29."""
+    per_value = np.bincount(offsets.astype(np.intp), minlength=width)
+    return counts_from_per_value(per_value, n)
+
+
+def _search_route(offsets, width, n):
+    """The counts of the search over bin starts used beyond 2**24 values before #29."""
+    index = np.searchsorted(search_starts(width, n), offsets, side="right") - 1
+    return np.bincount(index, minlength=n)
+
+
+def test_bin_indexer_counts_equal_the_per_value_table_and_the_search():
+    # #29: bins come from offset * n // width, never from a table as wide as the range.
+    generator = np.random.default_rng(29)
+    for _ in range(300):
+        width = int(generator.integers(1, 2 ** int(generator.integers(1, 25)), endpoint=True))
+        n = int(generator.integers(1, 65_536, endpoint=True))
+        size = int(generator.integers(1, 3000))
+        if generator.random() < 0.5:  # sparse: a few distinct values, both ends included
+            offsets = generator.choice(generator.integers(0, width, 5), size)
+        else:
+            offsets = generator.integers(0, width, size)
+        offsets = np.concatenate([offsets, [0, width - 1]]).astype(np.uint64)
+        counts = np.bincount(integer_bin_indexer(width, n)(offsets), minlength=n)
+        np.testing.assert_array_equal(counts, _search_route(offsets, width, n))
+        np.testing.assert_array_equal(counts, _per_value_route(offsets, width, n))
+
+
+@pytest.mark.parametrize(
+    ("width", "n"), [(2**62 // 65_536 - 1, 65_536), (2**62 // 65_536, 65_536), (2**64, 65_536)]
+)
+def test_bin_indexer_is_the_search_up_to_and_beyond_the_int64_limit(width, n):
+    starts = integer_bin_starts(width, n)
+    offsets = [0, width - 1, *starts[1:5], *(s - 1 for s in starts[1:5]), *starts[-3:-1]]
+    offsets += [int(x) for x in rng.integers(0, width - 1, 200, dtype=np.uint64, endpoint=True)]
+    offsets = np.array(offsets, dtype=np.uint64)
+    expected = [bisect.bisect_right(starts, int(offset), hi=n) - 1 for offset in offsets]
+    assert integer_bin_indexer(width, n)(offsets).tolist() == expected
+
+
+def test_sparse_wide_integer_planes_need_no_per_value_table():
+    # Two values 2**24 - 1 apart: before #29 a 128 MiB per-value table was allocated.
+    plane = np.array([[5, 5 + 2**24 - 1], [5, 9]], dtype=np.uint32)
+    hist = compute_plane_histogram(plane, 3)
+    assert hist.counts.tolist() == [3, 0, 1]
+    assert histogram_module.estimate_histogram_memory(4, np.uint32) < 2**22
 
 
 def test_bin_count_limits():
@@ -326,14 +371,13 @@ def test_empty_blocks_and_planes(dtype):
 
 
 @pytest.mark.parametrize("dtype", [np.int32, np.uint64])
-def test_block_search_path_agrees_with_per_value_path(monkeypatch, dtype):
+def test_blocks_of_wide_integer_planes_give_the_whole_plane(dtype):
     plane = rng.integers(0, 40_000, (40, 30)).astype(dtype)
     blocks = split(plane, [13], [11])
-    fast = compute_block_histogram(lambda: iter(blocks), plane.dtype, 1000)
-    monkeypatch.setattr(histogram_module, "_PER_VALUE_COUNT_LIMIT", 0)
-    slow = compute_block_histogram(lambda: iter(blocks), plane.dtype, 1000)
-    assert_same(fast, slow)
-    assert_same(fast, compute_plane_histogram(plane, 1000))
+    assert_same(
+        compute_block_histogram(lambda: iter(blocks), plane.dtype, 1000),
+        compute_plane_histogram(plane, 1000),
+    )
 
 
 @pytest.mark.parametrize(("dtype", "passes"), [("uint8", 1), ("int16", 1), ("uint32", 2)])

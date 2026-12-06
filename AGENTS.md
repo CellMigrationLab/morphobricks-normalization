@@ -37,7 +37,8 @@ src/morphobricks_normalization/
   integer_representatives.py  integer bin representatives (nearest float64 midpoint) and
                     their exact bound for 64-bit values float64 cannot hold (#28)
   integer_bins.py   whole-number bin starts and limits of integer planes, per-value counts
-                    summed into bins, the bin of a value: NumPy int64 where no step can
+                    summed into bins, the bin of a value and of an array of values
+                    (offset * n // width, no per-value table, #29): NumPy int64 where no step can
                     overflow, exact Python integers (as in v0.7.0) for wide 64-bit ranges
   ranges.py         HistogramSettings, RangeCheck, range_check_issues (Milestone 5)
   integrity.py      invariants every PlaneHistogram and HistogramTail checks when made

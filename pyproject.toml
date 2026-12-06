@@ -41,7 +41,7 @@ packages = ["src/morphobricks_normalization"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tools"]
+pythonpath = ["tools", "tools/gates"]
 addopts = "-ra"
 
 [tool.ruff]
@@ -49,7 +49,11 @@ line-length = 100
 target-version = "py311"
 src = ["src", "tests", "tools"]
 # The vendored Spec files are byte-exact copies (tests/spec_fixtures/README.md), and so is the
-extend-exclude = ["tests/spec_fixtures"]
+extend-exclude = [
+    "tests/spec_fixtures",
+    # The Spec's ADR 0014 gates and their pin test (S9), vendored byte for byte.
+    "tools/gates", "tests/test_gates_pin.py",
+]
 
 [tool.ruff.lint]
 select = [
@@ -83,7 +87,9 @@ max-args = 8
 max-statements = 50
 
 [tool.ruff.lint.isort]
-known-first-party = ["morphobricks_normalization", "code_rules", "check"]
+known-first-party = [
+    "morphobricks_normalization", "code_rules", "gates", "equivalence", "fast_variants", "check",
+]
 # Design v0.4 §9: annotations come with postponed evaluation (I002 enforces it).
 required-imports = ["from __future__ import annotations"]
 
@@ -92,8 +98,9 @@ required-imports = ["from __future__ import annotations"]
 "tests/**" = ["D", "ANN", "I002"]
 
 [tool.morphobricks.code-rules]
-# The shared tools/code_rules.py (design v0.4 §9), configured for this repository. Findings that
-# existed when it was adopted (v0.3.3) are in the baseline, which may only shrink; new code complies.
+# The shared tools/gates/code_rules.py (design v0.4 §9, vendored from MorphoBricks-Spec), configured
+# for this repository. Findings that existed when it was adopted (v0.3.3) are in the baseline, which
+# may only shrink; new code complies.
 owner = "normalization"
 package = "src/morphobricks_normalization"
 baseline = "tools/code_rules_baseline.json"

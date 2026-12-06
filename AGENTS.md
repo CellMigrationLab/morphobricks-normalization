@@ -119,10 +119,15 @@ tests/              pytest with simulated planes (tests/simulation.py); tests/da
                     tests/histogram_parity_cases.py); tests/spec_plane_histograms_v6 is the
                     pinned byte copy of the Spec's schema 6 golden tables (6 valid, 36 invalid;
                     PIN.toml), read by tests/test_plane_histograms_v6.py; never edit it
-tools/check.py      the release gate: ruff format, pytest and the code standards (design v0.4 §9);
-                    `--rules` runs only the standards (CI); tools/code_rules.py is the shared
-                    copy (SHA-256 pinned in tests/test_code_rules.py), tools/code_rules_baseline.json
-                    the shrink-only baseline taken at v0.3.3 (never add or raise an entry)
+tools/check.py      the release gate: ruff format, pytest, the code standards (design v0.4 §9)
+                    and the ADR 0014 gates; `--rules` runs only the standards and the gates (CI);
+                    tools/code_rules_baseline.json is the standards' shrink-only baseline taken at
+                    v0.3.3 (never add or raise an entry)
+tools/gates/        MorphoBricks-Spec's shared ADR 0014 gates and code_rules.py: a pinned copy
+                    (tools/gates.PIN, checked by tests/test_gates_pin.py and CI), written by the
+                    Spec's tools/vendor_gates.py; never edit it here (fix the Spec, then re-pin)
+tools/gates_register.toml  the register of this brick's canonical math, constants and primitive
+                    homes (G3, G4, G6); tools/gates_baseline.json the gates' shrink-only baseline
 tools/pyarrow_gate.py  the ADR 0008 release gate's cross-version round trip (write under one
                     pyarrow, check under another; CI job pyarrow-gate)
 tools/dump_outputs.py  bit-exact dump of the outputs for valid inputs and its SHA-256, to
@@ -176,6 +181,20 @@ ADR 0008) without changing a histogram.
    (`tests/test_plane_histograms_v6.py`) and a cross-version round trip
    (`tools/pyarrow_gate.py`) run under the floor (the latest `pyarrow` 18.x) and the latest
    `pyarrow` (CI job `pyarrow-gate`); the release notes name both versions.
+
+9. **One core, one route (Spec ADR 0014).** The gates of `tools/gates/` run in
+   `tools/check.py` and in CI (job `gates`: G1 on the test report, G2 against the base branch).
+   A new formula, edge rule or scientific constant goes into `tools/gates_register.toml`, with
+   its home, before it is used anywhere else. The gates' baseline (`tools/gates_baseline.json`,
+   first written by the audit of 6 December 2026) only shrinks: lower it with
+   `python tools/gates/gates.py --lower-baseline`, never raise it without the owner's decision.
+   **What the gates cover here:** normalization ships only its Python API (no command line, no
+   entry point, no notebook), so G9's wrapper and notebook checks and G10's route rows have
+   nothing to check; G3-G8 apply. **Not covered yet:** `optical_density.FLOOR` and
+   `ranges.DEFAULT_MIN_CENTRAL_BINS` are not registered (their values, 1 and 100, are too common
+   for G6's literal scan without the owner's `scan_value = false` decision), and G6 does not
+   scan tuple constants, so `ranges.CENTRAL_PERCENTILES`, a copy of
+   `settings.DEFAULT_PERCENTILE`, is held equal by review only.
 
 ## 3. How we work
 

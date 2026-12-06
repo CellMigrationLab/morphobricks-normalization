@@ -1,11 +1,11 @@
-"""Run every local check a pull request must pass: the code rules, Ruff and pytest.
+"""Run every local check a pull request must pass: code rules, Ruff, ADR 0014 gates, pytest.
 
 Usage:
 
 - ``python tools/check.py``: everything; exits non-zero when any check fails, after
   running all of them so one run lists every problem;
-- ``python tools/check.py --rules``: only the code rules and Ruff, against their baseline
-  (CI);
+- ``python tools/check.py --rules``: only the code rules, Ruff and the ADR 0014 gates,
+  against their baselines (CI);
 - ``python tools/check.py --update-baseline``: lower the baseline to the current code. It
   never adds or raises an entry: new violations must be fixed.
 - ``python tools/check.py --rename OLD=NEW``: re-key the baseline entries of code moved from
@@ -13,8 +13,11 @@ Usage:
   moves code; then ``--update-baseline`` drops what the move removed. Nothing is added or
   raised: an entry whose new key already exists keeps the smaller size.
 
-The code rules are the shared ``tools/code_rules.py``, configured in ``pyproject.toml``
-under ``[tool.morphobricks.code-rules]`` (owner, package, layers, baseline file).
+The code rules are the shared ``tools/gates/code_rules.py`` (design v0.4 §9), vendored with
+MorphoBricks-Spec's ADR 0014 gates (``tools/gates/``, pinned in ``tools/gates.PIN``; never edited
+here), configured in ``pyproject.toml`` under ``[tool.morphobricks.code-rules]`` (owner, package,
+layers, baseline file). The gates run last, against ``tools/gates_baseline.json`` with the
+register ``tools/gates_register.toml``.
 
 This runner is fiberfeatures' ``tools/check.py``, unchanged but for this paragraph and the
 ``ruff check`` and ``ruff format --check`` steps of the full run. normalization adopted the
@@ -36,6 +39,9 @@ import tomllib
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "gates"))
+
+import gates  # the Spec's shared ADR 0014 gates, vendored in tools/gates
 from code_rules import (
     check_source,
     compare_with_baseline,
@@ -68,10 +74,13 @@ def config() -> dict:
 def _python_files() -> list[Path]:
     """Return the repository's checked Python files.
 
-    The guard fixtures are deliberately bad and ``spec_fixtures`` holds byte-exact copies of
-    MorphoBricks-Spec files (``tests/spec_fixtures/README.md``), so neither is checked.
+    The guard fixtures are deliberately bad, and ``spec_fixtures``, ``tools/gates`` and
+    ``test_gates_pin.py`` hold byte-exact copies of MorphoBricks-Spec files (never edited here),
+    so none is checked.
     """
     files = [path for folder in LINTED for path in sorted((ROOT / folder).rglob("*.py"))]
+    vendored = ROOT / "tools" / "gates"
+    files = [p for p in files if not p.is_relative_to(vendored) and p.name != "test_gates_pin.py"]
     return [path for path in files if not {"guard_fixtures", "spec_fixtures"} & set(path.parts)]
 
 
@@ -209,6 +218,8 @@ def main(argv: list[str]) -> int:
     problems = baseline_problems()
     for problem in problems:
         print(problem)
+    print("$ python tools/gates/gates.py", flush=True)
+    failed |= gates.run(["--root", str(ROOT)]) != 0
     return 1 if failed or problems else 0
 
 

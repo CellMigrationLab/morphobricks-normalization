@@ -1,0 +1,264 @@
+# The register of normalization's canonical math and the configuration of MorphoBricks-Spec's shared
+# ADR 0014 gates (G3; tools/gates/, vendored, never edited here; the format is in tools/gates/README.md).
+#
+# normalization is a library: it ships no console script, no entry point and no notebook, so its only
+# route is the Python API and there is no wrapper (no "ui" layer). The "what" and "edge_rules" of each
+# entry are the function's own docstring; docs/contract.md is the full reference. A new formula, edge
+# rule or constant is added here, with its home, before it is used anywhere else.
+
+[brick]
+package = "morphobricks_normalization"
+# Byte-exact copies of MorphoBricks-Spec files and test data, not this brick's code.
+exclude = ["tests/spec_fixtures/**", "tests/spec_plane_histograms_v6/**", "tests/data/**"]
+other_baselines = ["tools/code_rules_baseline.json"]  # G2: --check-against also refuses their growth
+
+# --- G3: canonical math -----------------------------------------------------------------------
+
+# Histograms (contract §1)
+[[math]]
+name = "compute_plane_histogram"
+home = "morphobricks_normalization.histogram"
+what = "the histogram of one plane"
+edge_rules = "one bin per value for 8- and 16-bit integers, 65,536 bins for wider integers, 10,000 for floats; unsupported dtype refused"
+
+[[math]]
+name = "compute_block_histogram"
+home = "morphobricks_normalization.histogram"
+what = "the histogram of a plane given in blocks, without joining them"
+
+[[math]]
+name = "histogram_with_range_check"
+home = "morphobricks_normalization.histogram"
+what = "a plane's histogram and, if it is not exact, the check of its range (N57, N59)"
+
+[[math]]
+name = "default_bin_count"
+home = "morphobricks_normalization.dtypes"
+what = "the default number of bins of a dtype"
+
+[[math]]
+name = "float_bin_centres"
+home = "morphobricks_normalization.bin_centres"
+what = "the centre of each of n equal float bins between lo and hi (float64)"
+edge_rules = "safe at both ends of the float64 range"
+
+[[math]]
+name = "centred_moments"
+home = "morphobricks_normalization.tail_moments"
+what = "(count, mean, std) of values with an exact total and sum of squares (contract §1.4)"
+
+[[math]]
+name = "weighted_sum"
+home = "morphobricks_normalization.sums"
+what = "sum(weights * values), correctly rounded and independent of the CPU thread count (#67)"
+
+# Pooling and fitting (contract §2-§4)
+[[math]]
+name = "PooledHistogram"
+home = "morphobricks_normalization.pooling"
+what = "pixel counts of several planes merged: mean, std, inverse-CDF and linear percentiles, median, MAD"
+edge_rules = "percentiles outside 0-100 refused; linear_percentile equals np.percentile bit for bit on exact histograms"
+
+[[math]]
+name = "WeightedHistogram"
+home = "morphobricks_normalization.pooling"
+what = "several pooled histograms added with a weight each (contract §4.3)"
+edge_rules = "with all weights 1, linear_percentile equals PooledHistogram.linear_percentile exactly"
+
+[[math]]
+name = "pooled_statistics"
+home = "morphobricks_normalization.pooling"
+what = "the summary statistics of a pooled group of planes"
+
+[[math]]
+name = "fit"
+home = "morphobricks_normalization.fitting"
+what = "the settings' normalization method fitted to one group, channel by channel ID"
+edge_rules = "a channel only some rows have is refused unless partial_channels = planes_with_channel"
+
+# Normalization methods (contract §3)
+[[math]]
+name = "min_max"
+home = "morphobricks_normalization.normalization"
+what = "scale the exact minimum to 0 and the exact maximum to 1"
+
+[[math]]
+name = "percentile_range"
+home = "morphobricks_normalization.normalization"
+what = "scale the low percentile to 0 and the high percentile to 1"
+
+[[math]]
+name = "z_score"
+home = "morphobricks_normalization.normalization"
+what = "subtract the mean and divide by the standard deviation"
+
+[[math]]
+name = "robust_z_score"
+home = "morphobricks_normalization.normalization"
+what = "subtract the median and divide by the scaled median absolute deviation"
+
+[[math]]
+name = "rgb_percentile"
+home = "morphobricks_normalization.rgb"
+what = "(offset, scale) of StarDist's percentile normalization (contract §3.3)"
+edge_rules = "scale is P(high) - P(low) + 1e-20, never zero; 0 <= low < high <= 100"
+
+[[math]]
+name = "apply_rgb"
+home = "morphobricks_normalization.rgb"
+what = "normalize with CSBDeep's float32 arithmetic into a new float32 array"
+
+# Optical density and stains (contract §3.4)
+[[math]]
+name = "optical_density"
+home = "morphobricks_normalization.optical_density"
+what = "OD = -log10(max(I, 1) / white) per channel, float64, and the floored fraction"
+edge_rules = "a channel below 1 is raised to 1 and counted in floored_fraction"
+
+[[math]]
+name = "concentrations"
+home = "morphobricks_normalization.optical_density"
+what = "OD @ inv(M): one float64 concentration per stain"
+edge_rules = "signed, never clipped"
+
+[[math]]
+name = "stain_matrix"
+home = "morphobricks_normalization.optical_density"
+what = "the checked unit stain matrix of a custom_od preset"
+
+[[math]]
+name = "region_white"
+home = "morphobricks_normalization.optical_density"
+what = "the median R, G, B of an image over a background region"
+
+[[math]]
+name = "region_vectors"
+home = "morphobricks_normalization.optical_density"
+what = "the unit mean optical-density vector of each labelled region"
+
+[[math]]
+name = "to_scalar"
+home = "morphobricks_normalization.stain"
+what = "one imaging unit converted to one float32 map with a preset"
+
+[[math]]
+name = "check_region"
+home = "morphobricks_normalization.regions"
+what = "the foreground mask != 0 of a region, after the one region check (ADR 0005 BM3, BM7, BM8)"
+
+# Summaries and checks (contract §7)
+[[math]]
+name = "image_summaries"
+home = "morphobricks_normalization.summaries"
+what = "per-image intensity summaries, all Z and T planes pooled"
+
+[[math]]
+name = "intensity_checks"
+home = "morphobricks_normalization.checks"
+what = "the warnings of contract §7.2 for a set of image summaries"
+
+[[math]]
+name = "_compare"
+home = "morphobricks_normalization.checks"
+what = "distance from the median of the others in robust deviations (MAD x NORMAL_CONSISTENCY)"
+edge_rules = "None when within the limit or when the robust deviation is zero"
+
+# Time series (contract §3.7)
+[[math]]
+name = "frame_means"
+home = "morphobricks_normalization.time_series"
+what = "the mean intensity of every time point, float64"
+
+[[math]]
+name = "brightness_trend"
+home = "morphobricks_normalization.time_series"
+what = "least-squares slope of the means against the time index, divided by the reference mean"
+edge_rules = "NaN when the reference mean is not above 0 or there is a single time point"
+
+[[math]]
+name = "equalise_brightness"
+home = "morphobricks_normalization.time_series"
+what = "every time point scaled so its mean equals the reference time point's"
+edge_rules = "a mean not above 0, an unrepresentable factor or a non-finite scaled value is refused, never returned"
+
+[[math]]
+name = "match_histograms"
+home = "morphobricks_normalization.time_series"
+what = "every time point's intensity distribution mapped onto the reference time point's"
+
+# --- G3, G6: scientific constants, each assigned once in its home -----------------------------
+# Not registered yet: optical_density.FLOOR (1.0) and ranges.DEFAULT_MIN_CENTRAL_BINS (100). Their
+# values are the ordinary 1 and the percent bound 100, so G6's literal scan reports every use of those
+# numbers (34 false findings); registering them needs scan_value = false, which needs an owner decision.
+
+[[constants]]
+name = "NORMAL_CONSISTENCY"
+home = "morphobricks_normalization.normalization"
+value = 1.482602218505602
+
+[[constants]]
+name = "EPSILON"
+home = "morphobricks_normalization.rgb"
+value = 1e-20
+
+[[constants]]
+name = "MAX_BIN_COUNT"
+home = "morphobricks_normalization.dtypes"
+value = 65536
+
+[[constants]]
+name = "DEFAULT_FLOAT_BIN_COUNT"
+home = "morphobricks_normalization.dtypes"
+value = 10000
+
+[[constants]]
+name = "MOMENT_TOLERANCE"
+home = "morphobricks_normalization.integrity"
+value = 1e-9
+
+[[constants]]
+name = "MIN_VECTOR_NORM"
+home = "morphobricks_normalization.optical_density"
+value = 1e-6
+
+[[constants]]
+name = "MIN_ANGLE_DEGREES"
+home = "morphobricks_normalization.optical_density"
+value = 5.0
+
+[[constants]]
+name = "MAX_CONDITION"
+home = "morphobricks_normalization.optical_density"
+value = 50.0
+
+[[constants]]
+name = "MIN_REGION_OD"
+home = "morphobricks_normalization.optical_density"
+value = 0.01
+
+# --- G4: statistical primitives ---------------------------------------------------------------
+# The robust outlier rule of contract §7.2 is the median of absolute deviations of the other images'
+# values; checks is its one home.
+
+[primitives]
+extra = []
+
+[primitives.homes]
+"morphobricks_normalization.checks" = ["median of absolute deviations"]
+
+# --- G8, G9: no wrapper (no command line, no notebook) ----------------------------------------
+
+[wrappers]
+modules = []
+layers = []
+commands = []
+forbidden_imports = ["numpy", "pandas", "scipy", "pyarrow"]
+display_imports = []
+display_calls = []
+
+# --- G10: the Python API is the only route; nothing else ships ---------------------------------
+
+[route_callables]
+
+[notebooks]
+timeout = 600

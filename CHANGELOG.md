@@ -4,6 +4,25 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
+## Unreleased
+
+No change of behaviour, output or API: development tooling only.
+
+### Added
+
+- **MorphoBricks-Spec ADR 0014's shared gates** (one core, one orchestration, thin routes):
+  `tools/gates/`, vendored from the Spec with `tools/vendor_gates.py` and pinned in
+  `tools/gates.PIN` (checked by `tests/test_gates_pin.py` and the CI job `spec-pin`); the
+  register of the canonical math, constants and primitive homes `tools/gates_register.toml`;
+  the first baseline `tools/gates_baseline.json` (four G5 duplicates, from the audit of
+  6 December 2026). `tools/check.py` runs the gates; the new CI job `gates` runs them on the
+  test report (G1) and against the base branch (G2).
+
+### Changed
+
+- `tools/code_rules.py` is now the Spec's `tools/gates/code_rules.py` (same rules; only its
+  docstring differs), so its SHA-256 test is replaced by the gates' pin test.
+
 ## v0.10.0 (2026-12-02)
 
 Minor release with a **breaking change of file format**: the plane-histogram table is

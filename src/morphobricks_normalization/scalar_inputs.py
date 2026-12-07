@@ -93,12 +93,18 @@ def plane_float32(pixels: np.ndarray, axes: str) -> tuple[np.ndarray, dict[str, 
 def float32_exact(image: np.ndarray, pixels: np.ndarray) -> bool:
     """Return whether the float32 ``image`` holds exactly the values of ``pixels``.
 
-    Every float32 is exact in float64, so float64 compares floats and integers up to 32 bits
-    exactly. 64-bit integers above 2**53 are not exact in float64; they are compared as
-    integers after checking that the float32 values fit the integer type.
+    Floats are compared in the input's own dtype (#129): every float32 value is exact in a
+    float of at least its precision, and casting the float32 back to a narrower float
+    (float16) is exact whenever the cast from it was; a ``longdouble`` input such as
+    ``1 + 2**-60`` is thus not reported exact although float64 would round it to 1. Every
+    float32 is exact in float64, so float64 compares integers up to 32 bits exactly. 64-bit
+    integers above 2**53 are not exact in float64; they are compared as integers after
+    checking that the float32 values fit the integer type.
     """
+    if pixels.dtype.kind == "f":
+        return bool(np.array_equal(image.astype(pixels.dtype), pixels))
     back = image.astype(np.float64)
-    if pixels.dtype.kind == "f" or pixels.dtype.itemsize < 8:
+    if pixels.dtype.itemsize < 8:
         return bool(np.array_equal(back, pixels.astype(np.float64)))
     info = np.iinfo(pixels.dtype)
     # float(info.max) rounds up to 2**63 or 2**64, the first value that does not fit.

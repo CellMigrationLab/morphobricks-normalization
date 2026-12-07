@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .dtypes import check_supported, is_integer, validate_bin_count
+
 if TYPE_CHECKING:  # the histogram module imports this one
     from .histogram import HistogramTail, PlaneHistogram
 
@@ -104,12 +106,20 @@ def check_tail(count: object, mean: object, std: object) -> tuple[int, float, fl
     Raises
     ------
     ValueError
-        For a count that is not a whole number of pixels, an empty tail whose mean or
+        For a count that is not a whole number of pixels, a mean or standard deviation that
+        is not a real number float64 can hold (None, text, 2**1100: #106), an empty tail
+        whose mean or
         standard deviation is not zero, or a populated tail whose mean is not finite or
         whose standard deviation is not a finite number 0 or above.
     """
     count = pixel_count(count, "pixel count of an underflow or overflow")
-    mean, std = float(mean), float(std)
+    mean, std = (
+        _real(value, f"{name} of an underflow or overflow")
+        for value, name in (
+            (mean, "mean"),
+            (std, "standard deviation"),
+        )
+    )
     if count == 0:
         if mean != 0 or std != 0:
             raise ValueError("an empty underflow or overflow must have mean and std 0.")
@@ -137,12 +147,27 @@ def check_histogram(histogram: PlaneHistogram) -> None:
     the native one, the same type: otherwise an integer histogram of a
     big-endian image would be binned as a float one.
 
+    The reader's rules apply to every histogram (#106): a supported pixel type (bool,
+    float16 and complex refused), a bin count :func:`~morphobricks_normalization.dtypes.
+    validate_bin_count` allows (a Python or NumPy integer, not ``2.0``), integer limits that
+    are whole numbers (Python or NumPy integers, converted exactly to ``int``) within the
+    pixel type's range, and float limits that are real numbers (converted to ``float``).
+
     Raises
     ------
     ValueError
         Naming the rule that is broken and the values that break it.
     """
-    object.__setattr__(histogram, "dtype", np.dtype(histogram.dtype).newbyteorder("="))
+    try:
+        dtype = check_supported(histogram.dtype)
+    except TypeError as error:
+        raise ValueError(f"The pixel type {histogram.dtype!r} is not a dtype: {error}") from None
+    object.__setattr__(histogram, "dtype", dtype)
+    object.__setattr__(histogram, "bin_count", validate_bin_count(dtype, histogram.bin_count))
+    for name in LIMIT_NAMES:
+        value = getattr(histogram, name)
+        if value is not None:
+            object.__setattr__(histogram, name, _checked_limit(value, name, dtype))
     counts = histogram.counts
     if not isinstance(counts, np.ndarray) or counts.dtype != np.int64 or counts.ndim != 1:
         raise ValueError("The bin counts must be a one-dimensional int64 array.")
@@ -221,3 +246,31 @@ def _check_tail_range(name: str, tail: HistogramTail, low: float, high: float) -
             f"{tail.mean!r} and standard deviation {tail.std!r}, which values in that range "
             "cannot have."
         )
+
+
+def _real(value: object, name: str) -> float:
+    """Return a real number (not bool or text) as a float64, or refuse it with ``ValueError``."""
+    if isinstance(value, bool | np.bool_) or not isinstance(value, numbers.Real):
+        raise ValueError(f"The {name} must be a number; got {value!r}.")
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError(f"The {name} {value!r} is beyond the float64 range.") from None
+
+
+def _checked_limit(value: object, name: str, dtype: np.dtype) -> int | float:
+    """Return an intensity limit as the reader gives it: ``int`` in the dtype's range, or float."""
+    if not is_integer(dtype):
+        return _real(value, name)
+    if isinstance(value, bool | np.bool_) or not isinstance(value, numbers.Integral):
+        raise ValueError(
+            f"The {name} of a {dtype.name} plane must be a whole number (a Python or NumPy "
+            f"integer); got {value!r}."
+        )
+    info = np.iinfo(dtype)
+    number = int(value)
+    if not info.min <= number <= info.max:
+        raise ValueError(
+            f"The {name} {number} is outside the {dtype.name} range {info.min}..{info.max}."
+        )
+    return number

@@ -66,9 +66,15 @@ def wide_integer_error(histogram: PlaneHistogram) -> float:
     ):
         if not tail.is_empty:
             ends.append((tail.mean, first, last))
-    worst = max(
-        max(abs(Fraction(rep) - int(first)), abs(Fraction(rep) - int(last)))
-        for rep, first, last in ends
-    )
+    return max(exact_distance(rep, first, last) for rep, first, last in ends)
+
+
+def exact_distance(value: float, first: int, last: int) -> float:
+    """Return the larger exact distance from ``value`` to ``first`` and ``last``, rounded up.
+
+    Used for the tails of integer planes at every magnitude (#129): below ``2**51`` the
+    float64 subtraction ``mean - pixel_min`` could round below the exact distance.
+    """
+    worst = max(abs(Fraction(value) - int(first)), abs(Fraction(value) - int(last)))
     nearest = float(worst)
     return nearest if Fraction(nearest) >= worst else math.nextafter(nearest, math.inf)

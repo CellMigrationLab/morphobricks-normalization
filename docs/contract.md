@@ -148,7 +148,12 @@ and ±infinity are ignored.
   robust limits that coincide: every pixel between them has that value.
 - No finite pixels: `lo`, `hi` blank; all counts 0.
 - Representative value: the bin midpoint `lo + (i + 0.5)·width`.
-- Bound: every pixel is within `width / 2` of its representative.
+- Bound: every pixel is within `width / 2` of its representative. `max_representative_error`
+  is `(hi/2 − lo/2) / n` where the bins' arithmetic halves the range exactly (far from both
+  float64 limits). Elsewhere (a subnormal limit, or a range below `n·2**-1000`) the halving
+  rounds and the centres can lie a float step from the midpoints, so the bound is the exact
+  largest distance from a float64 of a reachable bin to that bin's representative, rounded up
+  (#129; two bins over `[-6, -4]·5e-324` give 5e-324, not 0).
 - Ultra-narrow ranges (#86): when `[lo, hi]` holds fewer representable floats than bins
   (`[0, 5e-324]` with 4 bins), bins that no value can fall in may share a representative
   (`0, 0, 5e-324, 5e-324`); they stay empty and the bin count is not reduced. Every bin that
@@ -178,6 +183,13 @@ computed, built by a calling brick or read from the statistics file (module
 `integrity.py`); a histogram that breaks one is refused with `ValueError`, never clipped or
 filled in:
 
+- The statistics file reader's rules hold in memory too (#106): `dtype` is a supported pixel
+  type (bool, float16, complex refused), `bin_count` a Python or NumPy integer the type allows
+  (`validate_bin_count`; `2.0` refused), an integer plane's limits whole numbers (Python or
+  NumPy integers, converted exactly to `int`; `0.5`, `'0'` or a value outside the pixel type's
+  range refused) and a float plane's limits real numbers (converted to `float`). A tail's mean
+  and standard deviation are real numbers float64 holds (`None`, text or `2**1100` refused with
+  `ValueError`, never `TypeError` or `OverflowError`).
 - `counts` is a one-dimensional int64 array of `bin_count` non-negative values;
   `total_pixel_count` and `valid_pixel_count` are whole numbers from 0 to 2**63 − 1, with
   `valid ≤ total`; the bins and the two tails hold exactly the valid pixels (an exact
@@ -289,7 +301,9 @@ pixels keeps its extrema as limits; a 512 × 512 plane has 26 pixels in each tai
 - Min-max parameters use the exact extrema (`pixel_min`, `pixel_max`).
 - `max_representative_error` is the larger of the bins' bound and, for each non-empty tail,
   the larger distance from the tail's mean to its two ends (`max(mean − pixel_min,
-  lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). It is
+  lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). For
+  integer planes this distance is computed exactly and rounded up to a float64 at every
+  magnitude (#129; below `2**51` the float64 subtraction could be half a step low). It is
   positive whenever a tail is not empty, so `normalization_exact` is false and `fit` gives
   `approximate_parameters`.
 - Without tails, every statistic is computed as before, bit for bit (a version-3 table and
@@ -320,8 +334,8 @@ histogram's passes (table above). A `RangeCheck` holds:
 | `central_percentiles` | `(1.0, 99.8)`: the central range |
 | `central_bins` | Bins the central range covers in the histogram: bin of the 99.8th percentile − bin of the 1st percentile + 1, the percentiles exact inverse-CDF values and the bins those the pixels fall in |
 | `robust_quantiles`, `robust_limits` | The robust quantiles and the plane's values at them |
-| `outside_robust_count` | Pixels below or above the robust limits |
-| `robust_central_bins` | `central_bins` with bins over the robust limits |
+| `outside_robust_count` | Pixels below or above the robust limits, by value: `-0.0` and `+0.0` are equal, as in the histogram's tails (#129), although the quantiles' radix keys order `-0.0` first |
+| `robust_central_bins` | `central_bins` with bins over the robust limits; a percentile below or above them counts in bin 0 or bin `n − 1`, also for an integer range of `W ≤ n` values (as a float value is clipped to the last bin) |
 | `min_central_bins` | The setting; `narrow` is `central_bins < min_central_bins` |
 
 `range_check_issues(checks)` takes `(plane_id, channel, check)` triples and returns one
@@ -618,12 +632,13 @@ an unusable conversion request when planning, before it reads an image:
   nor `accepts` refused (never ignored), `polarizer` a `str` (anything else, an array, bytes or
   a list included, is refused with a `ValueError` naming its type, never compared) and one of
   `POLARIZERS`;
-- `white`: three finite values in `(0, 255]` (`custom_od` below); a masked array (even with an
+- `white`: three finite values in `[1, 255]` (`custom_od` below); a masked array (even with an
   all-false mask), and a masked value (`np.ma.masked` or a masked array) anywhere inside nested
   lists, tuples or object arrays, are refused with a `TypeError` before `np.asarray` would drop
   the mask;
 - `stain_vectors` (`custom_od`; the preset's default vectors when not given): the names, three
-  finite numbers per vector, a norm of at least 1e-6, masked values refused as for `white`, two
+  finite numbers per vector, no negative component (#129), a norm of at least 1e-6, masked
+  values refused as for `white`, two
   vectors closer than 5 degrees in either direction refused as collinear, a condition number
   above 50 refused (`custom_od` below).
 
@@ -658,16 +673,22 @@ told apart); it is `None` for every other method.
 **`custom_od`** (NumPy, no scikit-image; `optical_density.py`):
 
 - `white`: the declared background R, G, B of the 8-bit image, three finite values in
-  `(0, 255]` (`white_from_region` measures it). It is never assumed to be 255: a background
-  of 170 against 255 would be read as stain.
+  `[1, 255]` (`white_from_region` measures it). It is never assumed to be 255: a background
+  of 170 against 255 would be read as stain. A white below `FLOOR` (1) is refused (#129): pixels
+  are floored at 1, so no pixel could be that dark, and a subnormal white would make the OD
+  infinite.
 - Optical density per channel: `OD = -log10(max(I, 1) / white)`. A value of 0 has no finite
   OD and is floored at 1; `floored_fraction` is the fraction of pixels with a floored channel.
   `above_white_fraction` is the fraction of pixels brighter than `white` in at least one
   channel (negative OD there).
 - `stain_vectors`: mapping stain name -> three R, G, B OD components, any positive scale; exactly
   the preset's target and exclusion names, plus optionally `"residual"`. Missing or other names
-  are refused. Each vector is normalised to unit length (non-finite values, a wrong length or
-  a norm below 1e-6 are refused). Without `"residual"` the third row is the normalised cross
+  are refused. Each vector is normalised to unit length (non-finite values, a wrong length, a
+  negative component or a norm below 1e-6 are refused). A negative component is refused because
+  absorbance is never negative and a negated vector would flip the sign of the map (#129). The
+  norm is taken after dividing the vector by a power of two near its largest component, which is
+  exact, so a vector of any positive scale (1e300 included) gives the same unit vector, bit for
+  bit, as the vector at scale 1 would by its own division. Without `"residual"` the third row is the normalised cross
   product of the first two (as scikit-image completes `rgb_from_bpx`; `rgb_from_hed` has an explicit
   DAB third row instead).
 - Rows of `M`: target, exclusion, residual. Two vectors closer than 5 degrees (either
@@ -682,7 +703,9 @@ told apart); it is `None` for every other method.
   checked by `check_region`, §3.5), the mean OD over the region normalised to unit length (the
   TWOMBLI approach: the user labels the matrix stain and the nuclear stain; the background gives
   `white`). A region `check_region` refuses (`MASK_REGION_INVALID`), a region holding a pixel
-  with a channel at 0, or a mean OD norm below 0.01 (background-like), is refused. Empty regions
+  with a channel at 0, a mean OD norm below 0.01 (background-like), or a mean OD with a negative
+  component (the region is brighter than the declared white in that channel; the vector would be
+  refused as a stain vector, #129), is refused. Empty regions
   are refused together, naming every one in mapping order: "The regions {names} are empty
   (empty_region): no stain vector can be estimated from them, so nothing is converted. Label at
   least one pixel of each stain." (`{names}` a Python list, for example `['psr']`). It returns a
@@ -894,8 +917,8 @@ contract of §3.4 and returns the image as `(Y, X, 3)`.
 **`optical_density.check_white(white: object) -> np.ndarray`** checks a declared white.
 
 - `white`: the background R, G, B of the 8-bit image, in 8-bit grey levels: any array-like of three
-  integer or float numbers (a list, a tuple, a NumPy array), each finite and in `(0, 255]`
-  (`optical_density.WHITE_MAX = 255.0`). It is never assumed: `(255, 255, 255)` must be passed
+  integer or float numbers (a list, a tuple, a NumPy array), each finite and in `[1, 255]`
+  (`optical_density.FLOOR = 1.0`, `optical_density.WHITE_MAX = 255.0`). It is never assumed: `(255, 255, 255)` must be passed
   explicitly. Booleans, text and other dtypes are refused, not converted.
 - Returns a **new** float64 array of shape `(3,)` holding the same values; the input is not
   modified.
@@ -907,6 +930,7 @@ contract of §3.4 and returns the image as `(Y, X, 3)`.
   | a ragged sequence NumPy cannot make an array of | `ValueError` | NumPy's own message from `np.asarray` |
   | not three numbers: a shape other than `(3,)`, or a dtype that is not integer or float (`None`, bool, text, object) | `ValueError` | `white must be three numbers (the background R, G, B of the 8-bit image); got {white!r}.` |
   | a value that is NaN, infinite, 0 or below, or above 255 | `ValueError` | `Each value of white must be finite and in (0, 255]; got {values}. Measure it on background, for example with white_from_region.` (`{values}` the float64 values as a tuple) |
+  | a value in `(0, 1)`, below `FLOOR` (#129) | `ValueError` | `Each value of white must be at least 1, the floor pixels are raised to before the logarithm; got {values}. Measure it on background, for example with white_from_region.` |
 
 **`optical_density.optical_density(rgb: np.ndarray, white: np.ndarray) -> tuple[np.ndarray,
 float]`** returns a **pair** `(od, floored_fraction)`, never the array alone; callers unpack it.
@@ -1002,6 +1026,18 @@ At the `plane` scope `per_time_point` is reset to `false`: a plane is one time p
 |---|---|
 | `pixels` (default) | The group's histograms are added: each pixel counts once (§1.2.3) |
 | `conditions` | Each condition's histograms in the group are added, then scaled by `1 / n_condition` (its valid pixel count), so every condition has total weight 1; percentiles, mean, standard deviation, median and MAD use these weights (percentile: smallest representative whose cumulative weight reaches `q/100` of the total; for `rgb`, the weighted linear rule of §3.3) |
+
+The order statistics (percentiles, median, MAD and the linear rule of §3.3) use the weights
+exactly (#128): the weight `reference / n_c` of condition `c` is `k_c · s` with `k_c = L / n_c`,
+`L` the least common multiple of the conditions' pixel counts, and `s = reference / L`, so the
+cumulative weights are integer sums (int64, or Python integers past `2**63 − 1`) and a cumulative
+weight exactly at `q/100` of the total is never rounded past it. The rank is §1.2.3's
+`ceil(q/100 · T)` of the integer total `T = Σ k_c · n_c` (in float64, as for `pixels`, while `T`
+fits an int64; the exact product of the float64 `q/100` and `T` beyond). The linear rule's
+positions are `k`-sums times `s`; `h = (W − 1)·q/100` is NumPy's float64 product when `W` is a
+whole number up to `2**53`, the exact product otherwise, with `h − floor(h)` rounded once. With
+equal pixel counts every `k_c` is 1, so these are the numbers of `pixels` exactly. The mean and
+standard deviation keep the float64 weights `reference / n_c` (their bits are unchanged).
 
 Minimum and maximum do not depend on the weights. At the `fov`, `plane` and `patch` scopes, and in a
 group with a single condition, both options give identical parameters. `normalization_exact`
@@ -1151,7 +1187,10 @@ file as it was.
 **Writer (PQ5).** Rows in the order given; one bin count per table; per channel
 `np.flatnonzero` of the dense counts and the counts there, the list columns built from the
 concatenated values and their offsets (no loop over bins); written to a temporary file in the
-destination folder and moved into place (`os.replace`). A fixed profile, so one environment
+destination folder and moved into place (`os.replace`). The temporary file is created with
+mode 0666 and the process umask applied by the system, so the table gets the umask's default
+mode (0644 with umask 022), readable by the other users of a shared run folder; no umask is
+read or changed (#129). A fixed profile, so one environment
 writes the same bytes for the same rows: `zstd` compression at level 3, dictionary encoding,
 no statistics, page checksums, no stored Arrow schema, and row groups of at most 32,767 rows
 (one row group up to that size), so each row group's list column fits `list`'s int32 offsets.
@@ -1240,7 +1279,8 @@ image to be contiguous in `records`; it never sorts or stages rows, and refuses 
 an image whose rows are not together, a source file under two sets of labels, repeated
 `plane_id`s and an image whose planes list different channels. Summaries come in the order the
 images first appear (the eager order for rows sorted by condition, repeat and path). Rows are only checked as images are read, so an error can follow summaries already yielded:
-a run that raised is incomplete and its output must be discarded. `image_summaries` is unchanged.
+a run that raised is incomplete and its output must be discarded. `image_summaries` refuses a
+source file under two sets of labels with the same message (#129), so the two agree.
 
 The checks below call these values `median`, `p_low`, `p_high` and `saturated_fraction`, the
 attributes of `ImageSummary` that hold one value per channel. A channel without finite pixels
@@ -1313,7 +1353,7 @@ written (N23); the settings are written once in the calling brick's run configur
 |---|---|---|
 | `normalization_method` | text | Written name (§3.1) |
 | `normalization_scope` | text | `biological_repeat`, `fov`, `plane` or `patch`; the old word `image` is read as `fov`, never written (§4.1) |
-| `normalization_group` | text | §4.1 group text |
+| `normalization_group` | text | §4.1 group text; blank for no group. The empty text is refused by `Parameters` and `fit` (#129): it would be written blank and read back as no group |
 | `normalization_exact` | `true`/`false` | `true` exactly when every pooled histogram has `max_representative_error == 0` (§1.2.4), at every scope |
 | `normalization_parameters_version` | integer | `2`: the version of these columns. Version 1, the `Normalization_Offset_C<i>` columns of normalization 0.4 and earlier, had no such column; `from_columns` refuses a row without it or of another version and asks to fit again (no conversion, ADR 0002 AR10). Read as text or as the number a table reader gives (`2`, `2.0`). |
 | `Normalization_Offset_<ID>`, `Normalization_Scale_<ID>` | number or blank | One pair per canonical channel ID (§6.1, N41; token by HV2), grouped by channel in sorted ID order. A row whose patch holds only some channels, or whose image lacks a channel of the experiment, fills the pairs of its channels and leaves the others blank. For `rgb`, the shared value in R, G and B. |
@@ -1334,6 +1374,8 @@ selects a channel; one rule for every table was chosen over an RGB exception.
   `normalization_parameters_version` is `2`. A column of the version-4 naming,
   `Normalization_Offset_C0`, is indistinguishable from the ID `C0` (a legal Token); the version
   column tells them apart, so an old row is refused, never read as channel `C0`.
+- A blank cell is empty text, `None`, or a float NaN: Python's or NumPy's (`np.float32('nan')`,
+  #129).
 - Column order within a file is the calling brick's; readers select columns by name.
 
 ### 8.3 Run level

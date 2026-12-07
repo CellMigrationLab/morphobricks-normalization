@@ -35,6 +35,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 import numpy as np
 
@@ -42,6 +43,13 @@ from .histogram import PlaneHistogram
 from .integrity import INT64_MAX
 from .records import PlaneRecord
 from .sums import weighted_sum
+from .weighted_ranks import (
+    is_exact_weight,
+    linear_from_ranks,
+    rank_index,
+    whole_frequencies,
+    whole_weights,
+)
 
 DEFAULT_PERCENTILES = (0.1, 1.0, 5.0, 25.0, 50.0, 75.0, 95.0, 99.0, 99.9)
 
@@ -311,19 +319,29 @@ class WeightedHistogram(_HistogramStatistics):
         The histograms to add, for example one per condition, all of the same
         channel.
     weights
-        One positive, finite weight per part.
+        One positive, finite weight per part: floats, or whole numbers and
+        :class:`fractions.Fraction` objects for exact order statistics.
 
     Notes
     -----
-    The weighted counts are float64, as the weights are fractions in general,
-    so they carry float64 rounding (exact for whole counts below ``2**53``);
-    ``pixel_count`` adds the parts' exact integer counts.
+    The mean and standard deviation use float64 weighted counts (``weights``,
+    ``bin_weights``), as the weights are fractions in general, so they carry
+    float64 rounding (exact for whole counts below ``2**53``); ``pixel_count``
+    adds the parts' exact integer counts.
+
+    When every weight is a whole number or a fraction (``fit`` passes
+    ``Fraction(reference, n_c)``, contract §4.3), the percentiles, the median,
+    the MAD and ``linear_percentile`` use the exact weights instead (#128): the
+    weights become whole numbers with no common divisor, and the cumulative
+    weights are exact integer sums, so a cumulative weight exactly at
+    ``q / 100`` of the total is never rounded past it. With float weights these
+    statistics use the float64 weighted counts, as before.
     """
 
-    def __init__(self, parts: Sequence[PooledHistogram], weights: Sequence[float]):
+    def __init__(self, parts: Sequence[PooledHistogram], weights: Sequence[float | Fraction]):
         if len(parts) == 0 or len(parts) != len(weights):
             raise ValueError("Expected one weight for each of at least one pooled histogram.")
-        if not all(np.isfinite(w) and w > 0 for w in weights):
+        if not all(np.isfinite(float(w)) and w > 0 for w in weights):
             raise ValueError(f"Weights must be positive and finite; got {list(weights)}.")
         self.n_planes = sum(part.n_planes for part in parts)
         self.n_excluded_planes = sum(part.n_excluded_planes for part in parts)
@@ -360,6 +378,14 @@ class WeightedHistogram(_HistogramStatistics):
             self.bin_values, self.bin_weights = self.values, self.weights
         self._frequencies, self._bin_frequencies = self.weights, self.bin_weights
         self._total = self.total_weight
+        self._exact = None
+        if all(is_exact_weight(w) for w in weights):
+            whole, scale = whole_weights(weights)
+            _, frequencies = whole_frequencies(
+                [part.values for part in parts], [part.counts for part in parts], whole
+            )
+            cumulative = np.cumsum(frequencies)
+            self._exact = (frequencies, cumulative, int(cumulative[-1]), scale)
 
     @staticmethod
     def _index(cumulative: np.ndarray, total: float, q: float) -> int:
@@ -369,6 +395,34 @@ class WeightedHistogram(_HistogramStatistics):
     def _mad_total(self, cumulative: np.ndarray) -> float:
         """Return the reordered cumulative weight's last entry (its own float64 rounding)."""
         return cumulative[-1]
+
+    def percentile(self, q: float) -> float:
+        """Inverse-CDF percentile, ``q`` in percent (0-100); exact weights give exact ranks."""
+        if self._exact is None:
+            return super().percentile(q)
+        _check_percent(q)
+        _, cumulative, total, _ = self._exact
+        return float(self.values[rank_index(cumulative, total, q)])
+
+    def linear_percentile(self, q: float) -> float:
+        """NumPy's linear rule with the cumulative weights as positions (contract §3.3, N49)."""
+        if self._exact is None:
+            return super().linear_percentile(q)
+        _check_percent(q)
+        _, cumulative, total, scale = self._exact
+        below, above, gamma = linear_from_ranks(self.values, cumulative, total, scale, q)
+        return below if gamma == 0 and below == above else _lerp(below, above, gamma)
+
+    @property
+    def mad(self) -> float:
+        """Median absolute deviation from the median (unscaled); exact weights give exact ranks."""
+        if self._exact is None:
+            return super().mad
+        frequencies, _, total, _ = self._exact
+        deviations = np.abs(self.values - self.median)
+        order = np.argsort(deviations, kind="stable")
+        cumulative = np.cumsum(frequencies[order])
+        return float(deviations[order][rank_index(cumulative, total, 50)])
 
 
 def pooled_statistics(

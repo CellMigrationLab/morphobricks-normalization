@@ -20,6 +20,7 @@ concentration per stain. Hence:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -130,7 +131,10 @@ def check_white(white: object) -> np.ndarray:
     Parameters
     ----------
     white
-        Background RGB of the 8-bit image: three finite numbers in ``(0, 255]``.
+        Background RGB of the 8-bit image: three finite numbers in ``[1, 255]``. A white below
+        :data:`FLOOR` (1) is refused (#129): pixels are floored at 1 before the logarithm, so
+        no pixel could be as dark as such a white, and a subnormal white would make the
+        optical density infinite.
 
     Returns
     -------
@@ -140,7 +144,7 @@ def check_white(white: object) -> np.ndarray:
     Raises
     ------
     ValueError
-        Not three finite numbers in ``(0, 255]``.
+        Not three finite numbers in ``(0, 255]``; a value below :data:`FLOOR`.
     """
     _refuse_masked(white, "white")
     values = np.asarray(white)
@@ -155,11 +159,23 @@ def check_white(white: object) -> np.ndarray:
             f"Each value of white must be finite and in (0, 255]; got {tuple(values.tolist())}. "
             "Measure it on background, for example with white_from_region."
         )
+    if (values < FLOOR).any():
+        raise ValueError(
+            f"Each value of white must be at least {FLOOR:g}, the floor pixels are raised to "
+            f"before the logarithm; got {tuple(values.tolist())}. Measure it on background, "
+            "for example with white_from_region."
+        )
     return values
 
 
 def _unit_vector(name: str, values: object) -> np.ndarray:
-    """Return the stain vector ``name`` normalised to unit length, or refuse it."""
+    """Return the stain vector ``name`` normalised to unit length, or refuse it.
+
+    A negative component is refused (#129): absorbance is never negative, and a negated
+    vector would flip the sign of the stain map. The vector is divided by a power of two near
+    its largest component before its norm is taken, so any positive scale works (a vector of
+    1e300 does not overflow) and the unit vector has the bits it had without the division.
+    """
     _refuse_masked(values, f"Stain vector {name!r}")
     vector = np.asarray(values)
     if vector.dtype.kind not in "iuf" or vector.shape != (CHANNELS,):
@@ -170,12 +186,23 @@ def _unit_vector(name: str, values: object) -> np.ndarray:
     vector = vector.astype(np.float64)
     if not np.isfinite(vector).all():
         raise ValueError(f"Stain vector {name!r} is not finite: {tuple(vector.tolist())}.")
-    norm = float(np.linalg.norm(vector))
+    if (vector < 0).any():
+        raise ValueError(
+            f"Stain vector {name!r} has a negative optical density {tuple(vector.tolist())}: "
+            "absorbance cannot be negative. Give the stain's optical densities (all >= 0); a "
+            "vector estimated from a region brighter than the declared white needs a brighter "
+            "white."
+        )
+    # Exact division by a power of two: the squares of the norm can then not overflow.
+    scale = math.ldexp(1.0, math.frexp(float(np.max(vector)))[1] - 1)
+    scaled = vector / scale
+    scaled_norm = float(np.linalg.norm(scaled))
+    norm = scaled_norm * scale
     if norm < MIN_VECTOR_NORM:
         raise ValueError(
             f"Stain vector {name!r} has (almost) zero length ({norm:.3g}); it has no direction."
         )
-    return vector / norm
+    return scaled / scaled_norm
 
 
 def _check_names(vectors: Mapping[str, Any], target: str, exclusion: str) -> None:
@@ -216,7 +243,8 @@ def stain_matrix(vectors: Mapping[str, Any], target: str, exclusion: str) -> Sta
     Raises
     ------
     ValueError
-        Missing or extra names; a vector that is not three finite numbers or has zero length;
+        Missing or extra names; a vector that is not three finite numbers, has a negative
+        component or has zero length;
         two vectors within :data:`MIN_ANGLE_DEGREES`; a condition number above
         :data:`MAX_CONDITION`.
     """
@@ -342,8 +370,9 @@ def region_vectors(
         ``MASK_REGION_INVALID``: a region is not a 2-D integer or boolean NumPy array of the
         image's ``(Y, X)``.
     ValueError
-        A region holding a pixel with a channel at 0, or a region whose mean optical density is
-        below :data:`MIN_REGION_OD` (background, not stain).
+        A region holding a pixel with a channel at 0, a region whose mean optical density is
+        below :data:`MIN_REGION_OD` (background, not stain), or one with a negative mean optical
+        density in a channel (brighter than the declared white there, #129).
     TypeError
         ``regions`` is not a non-empty mapping.
     """
@@ -371,6 +400,14 @@ def region_vectors(
             raise ValueError(
                 f"Region {name!r} has a mean optical density of {norm:.4f} (minimum "
                 f"{MIN_REGION_OD}); it looks like background, not stain."
+            )
+        if (mean < 0).any():
+            raise ValueError(
+                f"Region {name!r} has a negative mean optical density "
+                f"{tuple(round(float(v), 4) for v in mean)}: it is brighter than the declared "
+                f"white {tuple(white.tolist())} in that channel, and absorbance cannot be "
+                "negative. Measure the white on background (white_from_region), or choose a "
+                "region of the stain only."
             )
         vectors[name] = RegionEstimate(tuple(float(v) for v in mean / norm), None)
     return MappingProxyType(vectors)

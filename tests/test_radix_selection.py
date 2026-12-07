@@ -7,10 +7,10 @@ pixels and with the digit scan used before #30, which took the digits of every k
 import numpy as np
 import pytest
 
-from morphobricks_normalization import histogram as histogram_module
+from morphobricks_normalization import radix_selection
 
 
-class _V0Selection(histogram_module._RadixSelection):
+class _V0Selection(radix_selection.RadixSelection):
     """The radix selection with the digit scan used before #30: digits of every key."""
 
     def feed(self, keys):
@@ -58,13 +58,13 @@ def test_radix_selection_matches_sorting_and_the_previous_digit_scan(dtype):
             values = generator.choice(values[: max(1, size // 50)], size)
         if case % 4 == 1:  # hot pixels
             values[:: max(1, size // 7)] = values.max()
-        keys = histogram_module._ordered_keys(values, dt)
+        keys = radix_selection.ordered_keys(values, dt)
         cuts = np.sort(generator.integers(0, size, int(generator.integers(0, 5))))
         blocks = np.split(keys, cuts)
         quantiles = (0.1, 99.9, 1.0, 99.8) if case % 2 else (1.0, 1.0, 50.0, 50.0)
         ranks = [max(1, int(np.ceil(q / 100 * size))) for q in quantiles]
         bits = dt.itemsize * 8
-        orders = _select(histogram_module._RadixSelection(bits), blocks, dt, ranks)
+        orders = _select(radix_selection.RadixSelection(bits), blocks, dt, ranks)
         assert orders == _select(_V0Selection(bits), blocks, dt, ranks)
         ordered = np.sort(keys)
         for order, rank in zip(orders, ranks, strict=True):

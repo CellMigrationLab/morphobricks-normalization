@@ -164,11 +164,25 @@ def test_passthrough_float32_input_is_copied_not_aliased():
         (np.array([[2**60, -(2**62)]], np.int64), True),
         (np.array([[0.1, 0.5]], np.float64), False),
         (np.array([[0.25, 0.5]], np.float64), True),
+        (np.array([[0.1, 0.5]], np.float16), True),
+        (np.array([[1, 2**-30]], np.longdouble), True),
     ],
 )
 def test_passthrough_reports_whether_the_float32_cast_is_exact(plane, exact):
     result = to_scalar(plane, axes="YX", preset="shg")
     assert result.provenance["float32_exact"] is exact
+
+
+@pytest.mark.skipif(
+    np.finfo(np.longdouble).eps >= np.finfo(np.float64).eps,
+    reason="longdouble is float64 on this platform",
+)
+def test_a_longdouble_plane_is_compared_in_its_own_precision():
+    # #129: 1 + 2**-60 is not 1 in longdouble; float64 would round it to 1 and call the cast exact.
+    plane = np.full((1, 2), np.longdouble(1) + np.longdouble(2) ** -60)
+    result = to_scalar(plane, axes="YX", preset="fluorescence")
+    assert result.image.tolist() == [[1.0, 1.0]]
+    assert result.provenance["float32_exact"] is False
 
 
 @pytest.mark.parametrize(

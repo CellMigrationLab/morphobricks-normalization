@@ -291,9 +291,10 @@ def check_options(
         Unknown preset (the known ones are listed); a needed argument missing; an argument the
         preset does not use given (refused, never ignored); a polarizer not in
         :data:`POLARIZERS` or not a ``str`` (an array, bytes or a list is refused with its type
-        named, never compared); ``white`` not three finite values in ``(0, 255]``; stain
-        vectors with missing or other names, not three finite numbers, of (almost) zero length,
-        closer than 5 degrees (either sign) or with a condition number above 50 (contract §3.4).
+        named, never compared); ``white`` not three finite values in ``[1, 255]``; stain
+        vectors with missing or other names, not three finite numbers, with a negative
+        component, of (almost) zero length, closer than 5 degrees (either sign) or with a
+        condition number above 50 (contract §3.4).
     TypeError
         ``white`` or a stain vector is a masked array or holds a masked value, at any depth of
         nested lists, tuples or object arrays (refused before ``np.asarray`` would drop the
@@ -353,7 +354,7 @@ def to_scalar(
     preset
         A key of :data:`PRESETS`.
     white
-        Background R, G, B of the 8-bit image, three finite values in ``(0, 255]`` (see
+        Background R, G, B of the 8-bit image, three finite values in ``[1, 255]`` (see
         :func:`white_from_region`). Required for ``custom_od``; optional for ``luminance`` and
         ``cielab`` (the RGB is then rescaled to it, :data:`WHITE_RESCALE`); refused otherwise.
     stain_vectors
@@ -506,7 +507,7 @@ def stain_vectors_from_regions(
     axes
         ``"YXC"`` or ``"CYX"``.
     white
-        Declared background R, G, B, three finite values in ``(0, 255]``.
+        Declared background R, G, B, three finite values in ``[1, 255]``.
     regions
         Mapping stain name -> integer or boolean ``(Y, X)`` array whose non-zero pixels are of
         that stain only, checked by :func:`~morphobricks_normalization.regions.check_region`.
@@ -525,7 +526,8 @@ def stain_vectors_from_regions(
         Invalid white or axes; one or more empty regions (``empty_region``, all named: no vector
         is returned, so nothing is converted with an undefined vector); a region holding a pixel
         with a channel at 0; a region whose mean optical density is about 0 (background, not
-        stain).
+        stain); a region with a negative mean optical density in a channel (brighter than the
+        declared white there: the vector would have a negative component, #129).
     TypeError
         Wrong pixel dtype, or ``regions`` not a non-empty mapping.
     """

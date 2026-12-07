@@ -46,11 +46,11 @@ import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import cached_property
-from typing import NamedTuple
 
 import numpy as np
 
 from .bin_centres import float_bin_centres, float_bin_position
+from .bin_reachability import float_bin_bound
 from .dtypes import check_supported, default_bin_count, is_integer, validate_bin_count
 from .integer_bins import (
     counts_from_per_value,
@@ -58,14 +58,25 @@ from .integer_bins import (
     integer_bin_indexer,
     integer_bin_offsets,
 )
-from .integer_representatives import beyond_float_exact, integer_representatives, wide_integer_error
+from .integer_representatives import (
+    beyond_float_exact,
+    exact_distance,
+    integer_representatives,
+    wide_integer_error,
+)
 from .integrity import check_histogram, check_tail, checked_blocks
+from .radix_selection import (
+    DIGIT_VALUES,
+    Order,
+    RadixSelection,
+    inverse_cdf_rank,
+    ordered_keys,
+    outside_count,
+    signed_zero_counts,
+)
 from .ranges import CENTRAL_PERCENTILES, HistogramSettings, RangeCheck
 from .tail_moments import TailMoments, centred_moments, counted_sums
 
-# Radix selection resolves this many bits of the ordered pixel bits per pass.
-_DIGIT_BITS = 16
-_DIGIT_VALUES = 1 << _DIGIT_BITS
 # Order statistics followed at once: two robust limits, two central percentiles.
 _MAX_TARGETS = 4
 
@@ -199,17 +210,20 @@ class PlaneHistogram:
                 widest = max(b - a + 1 for a, b in zip(first, last, strict=True))
             bins = (widest - 1) / 2
         else:
-            lo, hi = float(self.binning_min), float(self.binning_max)
-            bins = (hi * 0.5 - lo * 0.5) / self.bin_count
+            bins = float_bin_bound(float(self.binning_min), float(self.binning_max), self.bin_count)
         if not self.has_tails:
             return bins
         errors = [bins]
-        if not self.underflow.is_empty:
-            mean = self.underflow.mean
-            errors.append(max(mean - self.pixel_min, self.binning_min - mean))
-        if not self.overflow.is_empty:
-            mean = self.overflow.mean
-            errors.append(max(mean - self.binning_max, self.pixel_max - mean))
+        for tail, first, last in (
+            (self.underflow, self.pixel_min, self.binning_min),
+            (self.overflow, self.binning_max, self.pixel_max),
+        ):
+            if tail.is_empty:
+                continue
+            if is_integer(self.dtype):  # exact, rounded up (#129)
+                errors.append(exact_distance(tail.mean, first, last))
+            else:
+                errors.append(max(tail.mean - first, last - tail.mean))
         return float(max(errors))
 
     @property
@@ -389,19 +403,11 @@ def estimate_histogram_memory(
     if (robust or range_check) and not (is_integer(dt) and dt.itemsize <= 2):
         # Quantile search: finite copy, keys, shifted keys, digits, a mask and the
         # selected digits per pixel; two digit tables per followed quantile.
-        estimate += (5 * 8 + 1) * pixel_count + 2 * _MAX_TARGETS * 8 * _DIGIT_VALUES
+        estimate += (5 * 8 + 1) * pixel_count + 2 * _MAX_TARGETS * 8 * DIGIT_VALUES
         if robust:
             # Tail masks and the copy of the pixels inside the robust limits.
             estimate += (2 + 8) * pixel_count
     return estimate
-
-
-class _Order(NamedTuple):
-    """An order statistic: its value, and how many pixels are below and equal to it."""
-
-    value: int | float
-    below: int
-    equal: int
 
 
 def _measure(
@@ -462,10 +468,10 @@ def _small_integer_histogram(
     # The per-value counts give every order statistic exactly, without another pass.
     cumulative = np.cumsum(table)
 
-    def order(q: float) -> _Order:
-        index = int(np.searchsorted(cumulative, _inverse_cdf_rank(q, total), side="left"))
+    def order(q: float) -> Order:
+        index = int(np.searchsorted(cumulative, inverse_cdf_rank(q, total), side="left"))
         below = int(cumulative[index - 1]) if index else 0
-        return _Order(smallest + index, below, int(table[index]))
+        return Order(smallest + index, below, int(table[index]))
 
     quantiles = [*settings.robust_quantiles, *(CENTRAL_PERCENTILES if check else ())]
     orders = [order(q) for q in quantiles]
@@ -505,7 +511,7 @@ def _wide_histogram(
     """
     integer = is_integer(dtype)
     number = int if integer else float
-    selection = _RadixSelection(dtype.itemsize * 8) if settings.robust or check else None
+    selection = RadixSelection(dtype.itemsize * 8) if settings.robust or check else None
     total = valid = 0
     lo = hi = None
     for values in checked_blocks(blocks(), dtype):
@@ -518,14 +524,14 @@ def _wide_histogram(
         lo = low if lo is None else min(lo, low)
         hi = high if hi is None else max(hi, high)
         if selection is not None:
-            selection.feed(_ordered_keys(finite, dtype))
+            selection.feed(ordered_keys(finite, dtype))
     if valid == 0:
         return PlaneHistogram(dtype, n, None, None, np.zeros(n, np.int64), total, 0), None
     exact = hi + 1 - lo <= n if integer else lo == hi
     if exact or selection is None:
         return _bin_pass(blocks, dtype, n, lo, hi, total, valid), None
     quantiles = [*settings.robust_quantiles, *(CENTRAL_PERCENTILES if check else ())]
-    selection.start([_inverse_cdf_rank(q, valid) for q in quantiles])
+    selection.start([inverse_cdf_rank(q, valid) for q in quantiles])
     # With the min-max range the bins do not wait for the quantiles, so the
     # last round of the selection shares the binning pass.
     shared_round = 0 if settings.robust else 1
@@ -533,7 +539,7 @@ def _wide_histogram(
         for values in checked_blocks(blocks(), dtype):
             finite = values if integer else values[np.isfinite(values)]
             if finite.size:
-                selection.feed(_ordered_keys(finite, dtype))
+                selection.feed(ordered_keys(finite, dtype))
         selection.end_round()
     if settings.robust:
         orders = selection.orders(dtype)
@@ -544,7 +550,11 @@ def _wide_histogram(
         histogram = _bin_pass(blocks, dtype, n, lo, hi, total, valid, selection=selection)
         selection.end_round()
         orders = selection.orders(dtype)
-    return histogram, _range_check(histogram, orders, settings) if check else None
+    if not check:
+        return histogram, None
+    zero_limit = not integer and 0 in (orders[0].value, orders[1].value)
+    zeros = signed_zero_counts(blocks, dtype) if zero_limit else (0, 0)
+    return histogram, _range_check(histogram, orders, settings, zeros)
 
 
 def _bin_pass(
@@ -557,7 +567,7 @@ def _bin_pass(
     valid: int,
     *,
     extrema: tuple[int | float, int | float] | None = None,
-    selection: _RadixSelection | None = None,
+    selection: RadixSelection | None = None,
 ) -> PlaneHistogram:
     """Count the pixels into bins over ``[lo, hi]``.
 
@@ -594,7 +604,7 @@ def _integer_bins(
     lo: int,
     hi: int,
     extrema: tuple[int, int] | None,
-    selection: _RadixSelection | None,
+    selection: RadixSelection | None,
     under: TailMoments,
     over: TailMoments,
 ) -> np.ndarray:
@@ -606,7 +616,7 @@ def _integer_bins(
         if values.size == 0:
             continue
         if selection is not None:
-            selection.feed(_ordered_keys(values, dtype))
+            selection.feed(ordered_keys(values, dtype))
         if extrema is not None:
             values = _split_tails(values, lo, hi, under, over)
             if values.size == 0:
@@ -623,7 +633,7 @@ def _float_bins(
     hi: float,
     valid: int,
     extrema: tuple[float, float] | None,
-    selection: _RadixSelection | None,
+    selection: RadixSelection | None,
     under: TailMoments,
     over: TailMoments,
 ) -> np.ndarray:
@@ -636,7 +646,7 @@ def _float_bins(
         if finite.size == 0:
             continue
         if selection is not None:
-            selection.feed(_ordered_keys(finite, dtype))
+            selection.feed(ordered_keys(finite, dtype))
         finite = finite.astype(np.float64, copy=False)
         if extrema is not None:
             finite = _split_tails(finite, lo, hi, under, over)
@@ -671,106 +681,16 @@ def _table_tail(per_value: np.ndarray, first_value: int) -> HistogramTail:
     return HistogramTail(*centred_moments(count, total, squares)) if count else EMPTY_TAIL
 
 
-def _inverse_cdf_rank(q: float, total: int) -> int:
-    """One-based rank of the inverse-CDF ``q`` percentile among ``total`` values (§1.2.3)."""
-    return max(1, int(np.ceil(q / 100 * total)))
-
-
-def _ordered_keys(values: np.ndarray, dtype: np.dtype) -> np.ndarray:
-    """Unsigned integers of the width of ``dtype`` that sort as the (finite) values do."""
-    values = values.astype(dtype, copy=False)
-    unsigned = np.dtype(f"u{values.dtype.itemsize}")
-    raw = values.view(unsigned)
-    top = unsigned.type(1 << (values.dtype.itemsize * 8 - 1))
-    if values.dtype.kind == "u":
-        return raw
-    if values.dtype.kind == "i":
-        return raw ^ top
-    # Floats: setting the sign bit of positive numbers and flipping every bit
-    # of negative ones gives keys in the order of the values.
-    return np.where((raw & top) != 0, ~raw, raw | top)
-
-
-def _key_value(key: int, dtype: np.dtype) -> int | float:
-    """Return the pixel value of ``dtype`` whose ordered key is ``key``."""
-    bits = dtype.itemsize * 8
-    top = 1 << (bits - 1)
-    if dtype.kind == "u":
-        raw = key
-    elif dtype.kind == "i":
-        raw = key ^ top
-    else:
-        raw = key ^ top if key & top else ~key & ((1 << bits) - 1)
-    return np.array([raw], dtype=f"u{dtype.itemsize}").view(dtype)[0].item()
-
-
-class _RadixSelection:
-    """Exact order statistics of keys seen in several passes, 16 bits per pass.
-
-    Every pass feeds the same keys, block by block. The first pass counts the
-    keys' top 16 bits; :meth:`start` then fixes the wanted ranks and the top
-    digit of each wanted key. Each later pass counts the next 16 bits of the
-    keys that share every digit found so far with a wanted key, until every
-    bit is known. A key of ``b`` bits needs ``b / 16`` passes.
-    """
-
-    def __init__(self, key_bits: int) -> None:
-        self._key_bits = key_bits
-        self._resolved = 0
-        self._tables = {0: np.zeros(_DIGIT_VALUES, dtype=np.int64)}
-        # Per wanted key: [digits found, rank among the keys sharing them,
-        # keys below, keys equal to it once complete].
-        self._targets: list[list[int]] = []
-
-    @property
-    def rounds_left(self) -> int:
-        """Passes still needed."""
-        return (self._key_bits - self._resolved) // _DIGIT_BITS
-
-    def feed(self, keys: np.ndarray) -> None:
-        kind = keys.dtype.type
-        shift = kind(self._key_bits - self._resolved - _DIGIT_BITS)
-        high = keys >> kind(shift + _DIGIT_BITS) if self._resolved else None
-        for prefix, table in self._tables.items():
-            # The digits of the keys with this prefix only, not of every key (#30); the
-            # first pass counts the top digit of every key.
-            chosen = keys if high is None else keys[high == prefix]
-            digits = (chosen >> shift) & kind(_DIGIT_VALUES - 1)
-            table += np.bincount(digits.astype(np.intp), minlength=_DIGIT_VALUES)
-
-    def start(self, ranks: list[int]) -> None:
-        """Fix the one-based ranks wanted, after the first pass, and resolve its digit."""
-        self._targets = [[0, rank, 0, 0] for rank in ranks]
-        self.end_round()
-
-    def end_round(self) -> None:
-        """Resolve the digit of every wanted key counted in this pass."""
-        for target in self._targets:
-            prefix, rank, below, _ = target
-            table = self._tables[prefix]
-            cumulative = np.cumsum(table)
-            digit = int(np.searchsorted(cumulative, rank, side="left"))
-            before = int(cumulative[digit - 1]) if digit else 0
-            target[:] = [(prefix << _DIGIT_BITS) | digit, rank - before, below + before]
-            target.append(int(table[digit]))
-        self._resolved += _DIGIT_BITS
-        self._tables = {
-            target[0]: np.zeros(_DIGIT_VALUES, dtype=np.int64)
-            for target in self._targets
-            if self.rounds_left
-        }
-
-    def orders(self, dtype: np.dtype) -> list[_Order]:
-        """Return the wanted order statistics as pixel values, in the order of the ranks."""
-        return [
-            _Order(_key_value(key, dtype), below, equal) for key, _, below, equal in self._targets
-        ]
-
-
 def _range_check(
-    histogram: PlaneHistogram, orders: list[_Order], settings: HistogramSettings
+    histogram: PlaneHistogram,
+    orders: list[Order],
+    settings: HistogramSettings,
+    zeros: tuple[int, int] = (0, 0),
 ) -> RangeCheck:
-    """Check the range of a histogram that is not exact, from its four order statistics."""
+    """Check the range of a histogram that is not exact, from its four order statistics.
+
+    ``zeros`` counts the ``-0.0`` and ``+0.0`` pixels of a float plane with a zero limit.
+    """
     robust_low, robust_high, central_low, central_high = orders
     limits = (robust_low.value, robust_high.value)
     n, dtype = histogram.bin_count, histogram.dtype
@@ -779,14 +699,15 @@ def _range_check(
         first = _bin_index(central_low.value, dtype, n, lo, hi)
         return _bin_index(central_high.value, dtype, n, lo, hi) - first + 1
 
-    above = histogram.valid_pixel_count - robust_high.below - robust_high.equal
     return RangeCheck(
         histogram_range=settings.histogram_range,
         central_percentiles=CENTRAL_PERCENTILES,
         central_bins=bins(histogram.binning_min, histogram.binning_max),
         robust_quantiles=settings.robust_quantiles,
         robust_limits=limits,
-        outside_robust_count=robust_low.below + above,
+        outside_robust_count=outside_count(
+            histogram.valid_pixel_count, robust_low, robust_high, zeros
+        ),
         robust_central_bins=bins(*limits),
         min_central_bins=settings.min_central_bins,
     )
@@ -795,7 +716,11 @@ def _range_check(
 def _bin_index(
     value: int | float, dtype: np.dtype, n: int, lo: int | float, hi: int | float
 ) -> int:
-    """Return the bin of ``value`` with bins over ``[lo, hi]``, values outside clipped."""
+    """Return the bin of ``value`` with bins over ``[lo, hi]``: bin 0 below, bin n - 1 above.
+
+    A value above ``hi`` is in the last bin, ``n - 1``, as float values are clipped to ``hi``:
+    for an integer range of ``W <= n`` values that is not the bin of ``hi`` (``W - 1``).
+    """
     if is_integer(dtype):
         index = integer_bin_index(value - lo, hi + 1 - lo, n)
     elif lo == hi:

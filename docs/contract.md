@@ -148,12 +148,16 @@ and ±infinity are ignored.
   robust limits that coincide: every pixel between them has that value.
 - No finite pixels: `lo`, `hi` blank; all counts 0.
 - Representative value: the bin midpoint `lo + (i + 0.5)·width`.
-- Bound: every pixel is within `width / 2` of its representative. `max_representative_error`
-  is `(hi/2 − lo/2) / n` where the bins' arithmetic halves the range exactly (far from both
-  float64 limits). Elsewhere (a subnormal limit, or a range below `n·2**-1000`) the halving
-  rounds and the centres can lie a float step from the midpoints, so the bound is the exact
-  largest distance from a float64 of a reachable bin to that bin's representative, rounded up
-  (#129; two bins over `[-6, -4]·5e-324` give 5e-324, not 0).
+- Bound: every pixel is within about `width / 2` of its representative.
+  `max_representative_error` is the exact largest distance from a float64 of a reachable bin
+  (its first and last float64) to that bin's representative, rounded up to the next float64:
+  the smallest float64 that bounds every pixel (owner decision 38, L38). The representatives
+  are rounded, so this can exceed `width / 2` by the representative's rounding (`[1, 2]` with
+  3 bins: the first representative `1.1666666666666667` lies more than `1/6` above `1`, and
+  the bound is `0.16666666666666674`). Up to v0.10.0 ordinary ranges took `(hi/2 − lo/2) / n`,
+  a few float steps below the true distance on most ranges, and only subnormal limits or a
+  range below `n·2**-1000` took the exact distance (#129; two bins over `[-6, -4]·5e-324` give
+  5e-324, not 0).
 - Ultra-narrow ranges (#86): when `[lo, hi]` holds fewer representable floats than bins
   (`[0, 5e-324]` with 4 bins), bins that no value can fall in may share a representative
   (`0, 0, 5e-324, 5e-324`); they stay empty and the bin count is not reduced. Every bin that
@@ -301,9 +305,11 @@ pixels keeps its extrema as limits; a 512 × 512 plane has 26 pixels in each tai
 - Min-max parameters use the exact extrema (`pixel_min`, `pixel_max`).
 - `max_representative_error` is the larger of the bins' bound and, for each non-empty tail,
   the larger distance from the tail's mean to its two ends (`max(mean − pixel_min,
-  lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). For
-  integer planes this distance is computed exactly and rounded up to a float64 at every
-  magnitude (#129; below `2**51` the float64 subtraction could be half a step low). It is
+  lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). This
+  distance is computed exactly and rounded up to a float64 at every magnitude, for integer
+  planes since #129 (below `2**51` the float64 subtraction could be half a step low) and for
+  float planes since L38 (the subtraction rounded low on most tails); a distance past the
+  float64 range is `inf`, never a false finite bound. It is
   positive whenever a tail is not empty, so `normalization_exact` is false and `fit` gives
   `approximate_parameters`.
 - Without tails, every statistic is computed as before, bit for bit (a version-3 table and

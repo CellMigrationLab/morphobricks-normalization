@@ -5,7 +5,8 @@ bin counts, both ranges and both block splits), every field v0.7.0 (commit ``c6a
 for these planes: the ``PlaneHistogram`` (limits, counts, pixel counts, both tails), its
 ``representatives`` and ``max_representative_error`` as raw float64 bits, its integer bin
 limits, ``is_exact`` and the ``RangeCheck``. The per-bin work of integer planes moved from
-Python loops to NumPy int64 after v0.7.0; every one of these fields must stay bitwise equal.
+Python loops to NumPy int64 after v0.7.0; every one of these fields must stay bitwise equal,
+except the float bounds L38 moved, each recorded in ``tests/data/bound_l38_before_after.json``.
 The cases are the differential check of the preprocessing study
 ``experiments/histogram_numba_study/diffcheck.py`` (preprocessing PR #318), made smaller:
 the ten pixel types, NaN and +/-inf, subnormals, constant, empty and dtype-extreme planes,
@@ -29,7 +30,7 @@ import itertools
 import json
 import struct
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -39,6 +40,10 @@ from morphobricks_normalization.dtypes import is_integer
 from morphobricks_normalization.ranges import HistogramSettings
 
 BASE_COMMIT = "c6a9f9d"
+# The float bounds L38 moved on purpose (owner decision 38): tests/test_histogram_parity.py sets
+# this to put the recorded v0.7.0 bits back where a bound is the recorded new one, so every
+# other field is still compared with v0.7.0 (tests/data/bound_l38_before_after.json).
+RESTORE_BOUND: Callable[[H.PlaneHistogram], float] | None = None
 SEED = 12345
 DTYPES = (
     "uint8",
@@ -86,7 +91,7 @@ def fingerprint(histogram: H.PlaneHistogram, check: Any) -> str:
         _bits(h.pixel_max),
         *(_bits(v) for t in (h.underflow, h.overflow) for v in (t.count, t.mean, t.std)),
         _bits(h.representatives),
-        _bits(h.max_representative_error),
+        _bits(h.max_representative_error if RESTORE_BOUND is None else RESTORE_BOUND(h)),
         repr(h.is_exact),
     ]
     if is_integer(h.dtype) and not h.is_empty:

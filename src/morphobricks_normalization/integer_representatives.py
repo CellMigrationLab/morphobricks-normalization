@@ -69,12 +69,27 @@ def wide_integer_error(histogram: PlaneHistogram) -> float:
     return max(exact_distance(rep, first, last) for rep, first, last in ends)
 
 
-def exact_distance(value: float, first: int, last: int) -> float:
+def exact_distance(value: float, first: float, last: float) -> float:
     """Return the larger exact distance from ``value`` to ``first`` and ``last``, rounded up.
 
-    Used for the tails of integer planes at every magnitude (#129): below ``2**51`` the
-    float64 subtraction ``mean - pixel_min`` could round below the exact distance.
+    Used for the tails at every magnitude (#129, L38): the float64 subtraction
+    ``mean - pixel_min`` can round below the exact distance. ``first`` and ``last`` are whole
+    numbers (integer planes, read exactly past ``2**53``) or float64 values. A distance past
+    float64's range is ``inf``: no finite bound would be true.
     """
-    worst = max(abs(Fraction(value) - int(first)), abs(Fraction(value) - int(last)))
-    nearest = float(worst)
+    if not math.isfinite(value):
+        return math.inf
+    exact = Fraction(value)
+    worst = max(abs(exact - _exact_number(first)), abs(exact - _exact_number(last)))
+    try:
+        nearest = float(worst)
+    except OverflowError:
+        return math.inf
     return nearest if Fraction(nearest) >= worst else math.nextafter(nearest, math.inf)
+
+
+def _exact_number(value: float) -> Fraction | int:
+    """Return a whole number as an int and a float64 as its exact fraction."""
+    if isinstance(value, float | np.floating):
+        return Fraction(float(value))
+    return int(value)

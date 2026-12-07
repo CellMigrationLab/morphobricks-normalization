@@ -193,9 +193,9 @@ class PlaneHistogram:
         """Largest distance between any pixel and the value standing in for it.
 
         Integer planes: (most values in one bin - 1) / 2, so 0 for exact histograms.
-        Float planes: half the bin width. Pixels of a tail are represented by
-        the tail's mean, so they add the larger distance from that mean to the
-        tail's ends: the plane's extremum and the binning limit. A histogram
+        Float planes: the exact largest distance from a float64 in a bin to its centre (L38).
+        Pixels of a tail are represented by its mean: they add the larger distance from it to
+        the tail's ends, the plane's extremum and the binning limit; all rounded up. A histogram
         with tails is therefore never exact. Beyond ``2**51``: see ``integer_representatives``.
         """
         if self.is_empty:
@@ -210,21 +210,19 @@ class PlaneHistogram:
                 widest = max(b - a + 1 for a, b in zip(first, last, strict=True))
             bins = (widest - 1) / 2
         else:
-            bins = float_bin_bound(float(self.binning_min), float(self.binning_max), self.bin_count)
+            bins = self._float_bins_bound
         if not self.has_tails:
             return bins
-        errors = [bins]
-        for tail, first, last in (
+        ends = (
             (self.underflow, self.pixel_min, self.binning_min),
             (self.overflow, self.binning_max, self.pixel_max),
-        ):
-            if tail.is_empty:
-                continue
-            if is_integer(self.dtype):  # exact, rounded up (#129)
-                errors.append(exact_distance(tail.mean, first, last))
-            else:
-                errors.append(max(tail.mean - first, last - tail.mean))
-        return float(max(errors))
+        )  # exact distances, rounded up (#129, L38)
+        tails = [exact_distance(t.mean, a, b) for t, a, b in ends if not t.is_empty]
+        return float(max([bins, *tails]))
+
+    @cached_property
+    def _float_bins_bound(self) -> float:  # computed once per histogram (L38)
+        return float_bin_bound(float(self.binning_min), float(self.binning_max), self.bin_count)
 
     @property
     def is_exact(self) -> bool:

@@ -373,6 +373,20 @@ in which only some planes have a channel is refused (`ChannelScopeIncompleteErro
 settings (§8.3) and reported per fit (`channel_partially_present`, §9.2). An index given where
 an ID is expected is refused (`ValueError`), never read as an ID.
 
+**The whole channel-ID rule (issue #122).** `check_channel_id`, which every reader and every
+function taking channel IDs calls, applies the Spec's rules for a channel ID (experiment-v1
+§3.2, MorphoBricks-Spec `1167108` as vendored in `tests/spec_fixtures`), not the Token expression
+alone: a Token whose case-folded form is one of the Label rule's missing-value words
+(`channels.MISSING_VALUE_WORDS`: `NA`, `nan`, `none`, `null`; a column `..._NA` reads back as
+missing; the Spec's `E_ID_TEXT`) or on the reserved list (`channels.RESERVED_IDS`: `whole`,
+`cell`, `nucleus`, `cytoplasm`, `ring`, `expanded_nucleus`, `condition`, `biological_repeat`,
+`repeat`, `technical_repeat`, `position_id`, `image_file`, `image_path`, `mask_file`,
+`patch_file`, `patch_id`, `label_id`, `z`, `z0`, `z1`, `c`, `t`; `E_ID_RESERVED`) is refused
+with a `ValueError` naming the list. Names next to the lists (`c1`, `t0`, `label`, `NA_488`)
+and `R`, `G`, `B` stay valid. A test reads both lists from the vendored Spec text, so they are
+the Spec's exactly. A table holding such an ID is refused by the reader (§6.2), as for any
+channel ID that is not a Token.
+
 | Module | Stage 3 (schema version 5) |
 |---|---|
 | `channels.py` (new) | `CHANNEL_ID_PATTERN`, `check_channel_id`, `check_channel_ids`. |
@@ -426,7 +440,10 @@ dependency, imported only when a table is read or written (PQ8).
 issues = check_settings(settings, *, statistics_file: bool)
 key = group_key(record, settings, repeat_groups=None)     # group of one plane_histograms row
 parameters = fit(statistics, settings)                   # one group
+refusal = scope_incomplete(records, settings, group=None, channels=None)  # None or the error
 normalized = parameters.apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"])
+clipped = parameters.apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"], clip=(0, 1))
+raw = parameters.unapply(normalized, channel_axis=0, channels=["DNA", "ACTIN"])
 patch_parameters = parameters.select(["DNA"])            # one channel of the image (§8.1)
 columns = parameters.to_columns()                        # dict[str, str]
 parameters = Parameters.from_columns(columns, settings)
@@ -434,6 +451,7 @@ settings = load_settings(path_or_mapping)                # §8.3; None: the defa
 settings = update_settings(settings, {"common": {"scope": "fov"}})
 save_settings(settings, path)                            # whole, TOML (JSON by suffix)
 run = NormalizationSettings(**request_parameters(settings))
+request = resolve_normalization_request({"method": "zscore", "scope": "fov"})  # §8.4
 summaries = image_summaries(records, percentile=(1.0, 99.8))  # §7.1
 row = summaries[0].to_row()                              # dict of the §7.1 columns
 issues = intensity_checks(summaries, settings=None)      # §7.2, IntensityCheckSettings
@@ -446,7 +464,9 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | `check_settings` | Checks the method against the image type (§5) and the scope against the available statistics (§4.5) using the settings alone, so a calling brick can refuse a choice before reading any image. Raises `MethodNotAllowedError` (a `ValueError`) with a message of §9.1. |
 | `group_key` | The group of a row at the settings' scope (§4.1). `biological_repeat` needs `repeat_groups`; without it, repeats match by name (§4.2). |
 | `fit` | One entry point for every method; dispatches on `settings.image_type` and `settings.method`. Statistics are pooled histograms per channel, or pixels; with `pooling="conditions"` the histograms carry their condition (§4.3). Channels are pooled by ID; a channel only some rows of the group have raises `ChannelScopeIncompleteError` unless `settings.partial_channels` is `"planes_with_channel"` (§1.5). Never reads files and never walks folders. |
-| `apply` | Returns a new float32 array; the input is never modified. `channel_axis` gives the channel axis of `pixels` and `channels` the ID of each entry along it (each entry gets its own ID's parameters; for `rgb` it defaults to `R`, `G`, `B`); both may be left out for one channel. No clipping (N19). Non-finite pixels stay non-finite. Computed in float64 for fluorescence (§3.2) and with CSBDeep's float32 arithmetic for `rgb` (§3.3). |
+| `scope_incomplete` | The check-only half of `fit` for rows (issue #96): returns the `ChannelScopeIncompleteError` (`A_SCOPE_INCOMPLETE`) that `fit(records, settings, group=group, channels=channels)` would raise for the rows' channel presence, not raised, or None when `fit` would not refuse it (every row has every channel to fit, `partial_channels="planes_with_channel"`, or RGB rows). It runs `fit`'s own code up to that refusal (settings check, row checks, requested channels, RGB exemption, `partial_channels`), so the message and `channels` mapping are `fit`'s, and it raises what `fit` raises before it (no rows, a repeated `plane_id`, a requested channel in no row, ...). Nothing is pooled, so a calling brick can decide scope completeness from `plane_histograms.parquet` before reading any image. |
+| `apply` | Returns a new float32 array; the input is never modified. `channel_axis` gives the channel axis of `pixels` and `channels` the ID of each entry along it (each entry gets its own ID's parameters; for `rgb` it defaults to `R`, `G`, `B`); both may be left out for one channel. No clipping by default (N19): `clip=(low, high)` (two finite numbers, `low < high`, refused otherwise with `NormalizationParameters.apply`'s messages) limits the float32 result to `[float32(low), float32(high)]` after normalizing (issue #119, CellPatcher's rule), which equals clipping in float64 before the cast; NaN stays NaN. Non-finite pixels stay non-finite. Computed in float64 for fluorescence (§3.2) and with CSBDeep's float32 arithmetic for `rgb` (§3.3). |
+| `unapply` | The inverse of `apply`'s arithmetic (issue #119): `values * scale + offset` per channel, computed in float64 and returned as a new float32 array, with `channel_axis` and `channels` as for `apply` (RGB parameters share one offset and scale). Equal bit for bit to CellPatcher's `PatchNormalization.unapply` (`export_values="raw"`); `unapply(apply(x))` equals `x` within the two float32 roundings. Clipped values are not restored. |
 | `select` | The parameters of some of the image's channels by ID, e.g. of a single-channel patch; `channels` keeps their IDs (N46). For `rgb` only all of `R`, `G` and `B` can be selected (§5: the three channels stay together); a subset is refused. |
 | `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so FOV-scope parameters are never read as biological-repeat, plane or patch ones. A row whose `normalization_scope` is the old word `image` is read as `fov` with a `DeprecationWarning` (§4.1). |
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
@@ -456,6 +476,18 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
+
+### 2.3 The names other bricks import (issue #123)
+
+`tests/test_brick_api_surface.py` lists every name the calling bricks import from this package,
+at the module path they use (the package root or a submodule), generated from their imports and
+recording each brick's commit. Each name must exist at that path (in the module's `__all__` when
+the module has one, the root's names in the root's `__all__`), a name re-exported at the root must
+be the same object as in its module, and the signatures of `regions.check_region`,
+`contracts.refuse_resolver_version` (§3.5) and the three optical-density helpers of §3.6 are
+pinned. Removing or moving a listed name, or changing a pinned signature, is a breaking change:
+it needs the owner's approval, a plan §12 entry and a **Breaking** CHANGELOG entry. New names may
+be added; the table is regenerated when a brick imports a new one.
 
 ---
 
@@ -1111,7 +1143,7 @@ indices of its non-zero bins and their counts in two list columns, and the table
 | `z`, `t` | `int64` | Zero-based plane coordinates, always written; 0 for an axis the image does not have (preprocessing contract §2). Whole numbers 0 or above. |
 | `condition`, `biological_repeat`, `technical_repeat` | `string` | Folder labels; `single` when absent. |
 | `source_relative_path` | `string` | Path relative to the experiment root, `/`-separated. |
-| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
+| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). The one encoding of a plane as text: `records.make_plane_id(path, z=, t=)` writes it (an absent axis as 0) and `records.parse_plane_id(plane_id) -> (path, z, t)` reads it back exactly, refusing any other text (issue #122); other bricks call them rather than writing their own. Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
 | `dtype` | `string` | NumPy dtype name, e.g. `uint16`; the same for every channel. |
 | `bit_depth` | `int64` | Storage bits of the dtype (8, 16, 32, 64). |
 | `channel_count` | `int64` | Number of channels of the source image, the length of `channels`. |
@@ -1356,6 +1388,40 @@ when it was written, so an old run configuration keeps its meaning. With `biolog
 calling brick also records which `experiment_design.csv` it used (name and SHA-256), and the
 statistics file's name, `schema_version` and SHA-256. Raw patches are normalized on load from
 the row's columns alone.
+
+### 8.4 Resolving a normalization request (issue #118)
+
+`resolve_normalization_request(request) -> NormalizationRequest(settings, clip)` is the one
+checker and completer of a calling brick's `normalization` request (a provider request's
+parameter, a config section). `request` is a mapping of some of `REQUEST_KEYS`: the settings'
+keys of §8.3, `percentiles` as another spelling of `percentile` (both at once are refused), and
+`clip`; or None. Every missing setting takes its `defaults.toml` default through `load_settings`
+(the same values as a settings file without the key), every value is checked by
+`NormalizationSettings` (its refusals and messages unchanged, options the method or scope does not
+use reset), and `clip` is None unless given, then checked by the clip rule of `Parameters.apply`
+(two finite numbers, `low < high`). A key that is not one of `REQUEST_KEYS` is refused, naming it:
+a key of the calling brick's own (`patch_region`) is removed by the caller first. Nothing else is
+decided by the calling brick; `settings.method_name` is the written method name.
+
+The divergences of the three hand-written copies it resolves (the audit of issue #118 read
+CellPatcher `eed15cd`, MorphoEmbed `a996560` and MorphoFeature `863f62e`; this table was checked
+against CellPatcher `67909b2`, MorphoEmbed `21e456f` and MorphoFeature `3b5853a`):
+
+| Question | CellPatcher | MorphoEmbed | MorphoFeature | Resolved here |
+|---|---|---|---|---|
+| Default scope | `image` at `eed15cd` (issue #118), `biological_repeat` at `67909b2` | `biological_repeat` | `biological_repeat` | `biological_repeat` (`defaults.toml`); `image` read as `fov` with a `DeprecationWarning` (MorphoEmbed and MorphoFeature refused it) |
+| Default clip | none | `[0, 1]` for `percentile` and `minmax`, none for the z-scores | the same as MorphoEmbed | none for every method (N19): a clip is the user's recorded choice; a brick that wants `[0, 1]` requests it |
+| A z-score clip with `low >= 0` | accepted | refused | accepted | accepted (two finite numbers, `low < high`) |
+| Default percentiles | `DEFAULT_PERCENTILE` | its own copy `(1.0, 99.8)` | its own `DEFAULT_LOW`, `DEFAULT_HIGH` or the provider's declared values | `(1.0, 99.8)`, `ranges.DEFAULT_PERCENTILE` (a provider's own declared default is the provider's request value) |
+| Key of the percentiles | `percentile` | `percentiles` | `percentiles` | either, once |
+| Percentiles with another method | checked, then reset by `NormalizationSettings` | refused | checked, unused | reset, as `NormalizationSettings` does |
+| Unknown key | refused by the config | refused | ignored | refused |
+| Methods, scopes, pooling weights, `partial_channels` | copied lists | copied lists | copied lists | `NormalizationSettings`' own |
+| Method display name | the brick's | `percentile {low:g}-{high:g}` | the brick's | `settings.method_name` (exact percentiles, §3.1) |
+
+A number given as a boolean or as text that `float()` reads (`True`, `"99"`) is accepted as
+`NormalizationSettings` accepts it today, where the copies refused it; tightening that is a
+change of `NormalizationSettings` for the owner, not of the resolver.
 
 ---
 

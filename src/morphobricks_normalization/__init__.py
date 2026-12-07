@@ -11,7 +11,7 @@ from ._version import __version__
 from .channels import check_channel_id, check_channel_ids
 from .checks import IntensityCheckSettings, intensity_checks, unchecked_channels
 from .dtypes import UnsupportedDtypeError, default_bin_count
-from .fitting import ChannelScopeIncompleteError, Parameters, fit
+from .fitting import ChannelScopeIncompleteError, Parameters, fit, scope_incomplete
 from .histogram import (
     HistogramTail,
     PlaneHistogram,
@@ -27,6 +27,7 @@ from .normalization import (
     robust_z_score,
     z_score,
 )
+from .normalization_request import NormalizationRequest, resolve_normalization_request
 from .parquet_io import (
     PlaneHistogramTable,
     content_sha256,
@@ -56,6 +57,7 @@ from .records import (
     check_measurements,
     group_records,
     make_plane_id,
+    parse_plane_id,
 )
 from .rgb import apply_rgb, rgb_percentile
 from .scopes import group_key, group_name, scope_groups
@@ -99,6 +101,7 @@ __all__ = [
     "MethodNotAllowedError",
     "NoValidPixelsError",
     "NormalizationParameters",
+    "NormalizationRequest",
     "NormalizationSettings",
     "Parameters",
     "PlaneHistogram",
@@ -135,15 +138,18 @@ __all__ = [
     "make_plane_id",
     "match_histograms",
     "min_max",
+    "parse_plane_id",
     "percentile_range",
     "pooled_statistics",
     "range_check_issues",
     "read_plane_histogram_table",
     "read_plane_histograms",
     "read_with_content_sha256",
+    "resolve_normalization_request",
     "rgb_percentile",
     "robust_z_score",
     "scope_groups",
+    "scope_incomplete",
     "summary_columns",
     "unchecked_channels",
     "write_plane_histograms",

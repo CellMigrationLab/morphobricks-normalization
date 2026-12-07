@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numbers
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
@@ -21,6 +22,8 @@ LEVELS = ("condition", "biological_repeat", "technical_repeat")
 
 # Planes or measurements named in one message before the rest are counted.
 _MAX_LISTED = 5
+# The plane_id grammar of make_plane_id: the path, "::", then both coordinates as whole numbers.
+_PLANE_ID = re.compile(r"(?P<path>.+)::z=(?P<z>0|[1-9][0-9]*),t=(?P<t>0|[1-9][0-9]*)", re.DOTALL)
 
 
 @dataclass(frozen=True, eq=False)
@@ -379,14 +382,40 @@ def same_channels_per_image(records: Iterable[PlaneRecord], subject: str) -> Non
 def make_plane_id(source_relative_path: str, *, z: int | None = 0, t: int | None = 0) -> str:
     """Build a plane identifier such as ``"cond/rep1/img.tif::z=3,t=0"``.
 
-    Both coordinates are always written; None (an axis the image does not
-    have) is written as 0, so a 2D image's identifier is ``"<path>::z=0,t=0"``.
+    The one encoding of a plane as text (the ``plane_id`` column, contract §6.2; issue #122):
+    other bricks call this function, and :func:`parse_plane_id` reads it back, rather than
+    writing their own. Both coordinates are always written; None (an axis the image does
+    not have) is written as 0, so a 2D image's identifier is ``"<path>::z=0,t=0"``.
     A plane holds every channel, so the identifier has no channel coordinate.
     """
     coords = ",".join(
         f"{name}={0 if value is None else value}" for name, value in (("z", z), ("t", t))
     )
     return f"{source_relative_path}::{coords}"
+
+
+def parse_plane_id(plane_id: str) -> tuple[str, int, int]:
+    """Return ``(source_relative_path, z, t)`` of a :func:`make_plane_id` identifier.
+
+    The inverse of :func:`make_plane_id` (issue #122): ``make_plane_id(*parsed)`` gives
+    ``plane_id`` back, and nothing else is read. The path is everything before the last
+    ``::z=<z>,t=<t>``; ``z`` and ``t`` are whole numbers written without a sign or leading
+    zero. An axis the image does not have was written as 0 and is read as 0.
+
+    Raises
+    ------
+    ValueError
+        For a value that is not text in that form (a missing coordinate, another order, a
+        channel coordinate, an empty path, ``z=01``, ...), naming the expected form.
+    """
+    match = _PLANE_ID.fullmatch(plane_id) if isinstance(plane_id, str) else None
+    if match is None:
+        raise ValueError(
+            f"{plane_id!r} is not a plane_id: a plane is written "
+            "'<source_relative_path>::z=<z>,t=<t>' with both coordinates as whole numbers, "
+            "for example 'control/img.tif::z=0,t=0' (make_plane_id)."
+        )
+    return match["path"], int(match["z"]), int(match["t"])
 
 
 def group_records(

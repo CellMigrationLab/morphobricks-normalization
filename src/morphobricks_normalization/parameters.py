@@ -25,6 +25,7 @@ import numpy as np
 from .channels import CHANNEL_ID_PATTERN, check_channel_ids
 from .float_text import float_text
 from .issues import Issue
+from .normalization import clip_limits
 from .parameter_checks import check_group, check_offset_scale, check_scope
 from .rgb import RGB_CHANNELS, apply_rgb, check_rgb_channels, check_rgb_selection
 from .scope_words import canonical_scope
@@ -169,14 +170,15 @@ class Parameters:
         *,
         channel_axis: int | None = None,
         channels: Iterable[str] | None = None,
+        clip: tuple[float, float] | None = None,
     ) -> np.ndarray:
         """Return the normalized pixels as a new float32 array.
 
         Computed in float64 as ``(pixels - offset) / scale`` and returned as
-        float32, without clipping; non-finite pixels stay non-finite and the
-        input is never modified. RGB parameters repeat CSBDeep's float32
-        arithmetic instead, so the result is bit-identical to StarDist's
-        normalization (:func:`~morphobricks_normalization.rgb.apply_rgb`, N48).
+        float32; non-finite pixels stay non-finite and the input is never modified.
+        RGB parameters repeat CSBDeep's float32 arithmetic instead, so the result is
+        bit-identical to StarDist's normalization
+        (:func:`~morphobricks_normalization.rgb.apply_rgb`, N48).
 
         Parameters
         ----------
@@ -193,28 +195,83 @@ class Parameters:
             the samples of an RGB unit); may be left out without it when the parameters
             have one channel. Every ID must be among :attr:`channels`; the array may hold
             fewer channels than the parameters.
+        clip
+            None (default): no clipping (N19), the values of earlier versions bit for bit.
+            ``(low, high)``, two finite numbers with ``low < high``: the float32 result is
+            then limited to ``[float32(low), float32(high)]`` (#119; CellPatcher's rule). As
+            rounding to float32 keeps the order of values, this equals clipping in float64
+            before the cast (``NormalizationParameters.apply(clip=)``). NaN stays NaN; an
+            infinite value becomes the limit on its side (a limit beyond float32's range is
+            infinite, so it limits nothing).
 
         Raises
         ------
         ValueError
             If the channel axis or the channel IDs are missing, do not match the array,
-            or name a channel these parameters do not have.
+            or name a channel these parameters do not have; if ``clip`` is not two finite
+            numbers with ``low < high``.
         """
+        limits = None if clip is None else clip_limits(clip)
         values = np.asarray(pixels)
         if self.image_type == "fluorescence":
             values = values.astype(np.float64, copy=False)
+        offset, scale = self._channel_parameters(values, channel_axis, channels)
+        if self.image_type == "rgb":
+            result = apply_rgb(values, offset, scale)
+        else:
+            result = ((values - offset) / scale).astype(np.float32, copy=False)
+        if limits is not None:  # the result is always a new array: clipped in place
+            with np.errstate(over="ignore"):  # a limit beyond float32's range is infinite
+                low, high = np.float32(limits[0]), np.float32(limits[1])
+            np.clip(result, low, high, out=result)
+        return result
+
+    def unapply(
+        self,
+        values: np.ndarray,
+        *,
+        channel_axis: int | None = None,
+        channels: Iterable[str] | None = None,
+    ) -> np.ndarray:
+        """Return normalized values mapped back to pixel units, as a new float32 array.
+
+        The inverse of :meth:`apply`'s arithmetic (#119): ``values * scale + offset`` per
+        channel, computed in float64 and returned as float32 (CellPatcher's
+        ``PatchNormalization.unapply`` rule, for ``export_values="raw"``). RGB parameters
+        share one offset and scale, so R, G and B are mapped back alike. Non-finite values
+        stay non-finite and the input is never modified. Values :meth:`apply` clipped are
+        not restored: the clipped value is mapped back.
+
+        Parameters
+        ----------
+        values
+            Normalized values, for example the result of :meth:`apply`.
+        channel_axis, channels
+            As for :meth:`apply`: the channel axis and the channel ID of each entry along it.
+
+        Raises
+        ------
+        ValueError
+            As :meth:`apply`, for a channel axis or channel IDs that are missing, do not
+            match the array, or name a channel these parameters do not have.
+        """
+        normalized = np.asarray(values).astype(np.float64)  # a new array, never the caller's
+        offset, scale = self._channel_parameters(normalized, channel_axis, channels)
+        return (normalized * scale + offset).astype(np.float32, copy=False)
+
+    def _channel_parameters(
+        self, values: np.ndarray, channel_axis: int | None, channels: Iterable[str] | None
+    ) -> tuple[float | np.ndarray, float | np.ndarray]:
+        """Return the offset and scale of each channel of ``values``, shaped to broadcast."""
         order = self._apply_order(values, channel_axis, channels)
         if channel_axis is None:
-            offset, scale = self.offset[order[0]], self.scale[order[0]]
-        else:
-            axis = channel_axis_index(channel_axis, values.ndim)
-            shape = [1] * values.ndim
-            shape[axis] = len(order)
-            offset = np.asarray([self.offset[k] for k in order]).reshape(shape)
-            scale = np.asarray([self.scale[k] for k in order]).reshape(shape)
-        if self.image_type == "rgb":
-            return apply_rgb(values, offset, scale)
-        return ((values - offset) / scale).astype(np.float32, copy=False)
+            return self.offset[order[0]], self.scale[order[0]]
+        axis = channel_axis_index(channel_axis, values.ndim)
+        shape = [1] * values.ndim
+        shape[axis] = len(order)
+        offset = np.asarray([self.offset[k] for k in order]).reshape(shape)
+        scale = np.asarray([self.scale[k] for k in order]).reshape(shape)
+        return offset, scale
 
     def _apply_order(
         self, values: np.ndarray, channel_axis: int | None, channels: Iterable[str] | None

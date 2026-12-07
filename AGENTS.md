@@ -40,16 +40,18 @@ src/morphobricks_normalization/
   integer_representatives.py  integer bin representatives (nearest float64 midpoint) and
                     their exact bound for 64-bit values float64 cannot hold (#28)
   integer_bins.py   whole-number bin starts and limits of integer planes, per-value counts
-                    summed into bins, the bin of a value: NumPy int64 where no step can
+                    summed into bins, the bin of a value and of an array of values
+                    (offset * n // width, no per-value table, #29): NumPy int64 where no step can
                     overflow, exact Python integers (as in v0.7.0) for wide 64-bit ranges
   ranges.py         HistogramSettings, RangeCheck, range_check_issues (Milestone 5)
   integrity.py      invariants every PlaneHistogram and HistogramTail checks when made
                     (counts, limits, tail moments) and the pixel type of every block
   tail_moments.py   exact centred moments of a tail (count, mean, std; schema version 5)
-  channels.py       canonical channel IDs (the Spec's Token rule): check_channel_id(s)
+  channels.py       canonical channel IDs (the Spec's Token rule, missing-value words and
+                    reserved list, experiment-v1 §3.2): check_channel_id(s)
   records.py        PlaneRecord (one plane_histograms.parquet row: an XYC plane, one
                     histogram per channel; position_id and channels (IDs) required),
-                    plane_id, group_records; ChannelMeasurementFailure/Error (HV3)
+                    make_plane_id and parse_plane_id (the one plane_id encoding), group_records; ChannelMeasurementFailure/Error (HV3)
   table_format.py   the layout of plane_histograms.parquet schema version 6 (Spec ADR 0008):
                     column names and types, SCHEMA_VERSION, OUTPUT_FILENAME, the writer
                     profile, PlaneHistogramsError (reason) and its old name CsvFormatError
@@ -69,6 +71,8 @@ src/morphobricks_normalization/
   weighted_ranks.py exact ranks of WeightedHistogram with whole-number or Fraction weights:
                     weights L / n_c as integer sums (int64, or Python integers), #128
   normalization.py  NormalizationParameters (offset, scale) and the four linear methods
+  normalization_request.py  resolve_normalization_request: a request mapping checked and completed
+                    with the defaults (NormalizationRequest: settings and clip; contract §8.4, #118)
   settings.py       NormalizationSettings (to_settings; to_dict/from_dict removed in
                     v0.10.0), check_settings, MethodNotAllowedError, DEFAULT_PERCENTILE, and
                     the ADR 0011 functions default_settings, load_settings, update_settings,
@@ -102,8 +106,8 @@ src/morphobricks_normalization/
                     equalise_brightness, match_histograms against a reference time point
                     (contract §3.7, N72; moved from the OpticalFlow3D Profiler)
   scalar_inputs.py  input checks of the presets: RGB with declared axes, single YX planes
-  fitting.py        fit, by channel ID
-  parameters.py     Parameters (apply, select, to_columns, from_columns with
+  fitting.py        fit, by channel ID; scope_incomplete, its A_SCOPE_INCOMPLETE check alone (#96)
+  parameters.py     Parameters (apply with optional clip, unapply, select, to_columns, from_columns with
                     Normalization_Offset_<ID> and Normalization_Scale_<ID>)
   summaries.py      ImageSummary, image_summaries, summary_columns: one row per image,
                     Z and T pooled, from plane_histograms.csv rows (Milestone 4)
@@ -137,6 +141,11 @@ tools/pyarrow_gate.py  the ADR 0008 release gate's cross-version round trip (wri
                     pyarrow, check under another; CI job pyarrow-gate)
 tools/dump_outputs.py  bit-exact dump of the outputs for valid inputs and its SHA-256, to
                     show a change leaves them unchanged (run on base and change, compare)
+tools/bench.py      seeded, best-of-N timings of the kernels and end-to-end steps (plane
+                    histograms per pixel type, sparse wide integers, pooling, fit, summaries
+                    and checks, the Parquet table) with the package commit; `--quick` runs in
+                    under a minute. Run base and change on one machine; a speed-up counts only
+                    with identical dump_outputs digests (#60)
 ```
 
 The six modules `dtypes` to `normalization` were moved from morphobricks-preprocessing

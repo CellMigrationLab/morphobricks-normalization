@@ -190,7 +190,7 @@ def test_a_constant_image_gives_zeros_not_an_error():
 def test_fluorescence_still_refuses_zero_spread():
     pixels = np.full((5, 6, 3), 200, np.uint8)
     with pytest.raises(ValueError, match="intensity spread is zero"):
-        fit(pixels, NormalizationSettings(scope="patch"), channel_axis=-1, channels=("A", "B", "C"))
+        fit(pixels, NormalizationSettings(scope="patch"), channel_axis=-1, channels=("A", "B", "D"))
 
 
 def test_columns_hold_the_shared_value_and_round_trip_exactly():
@@ -412,9 +412,9 @@ def test_rgb_parameters_select_all_channels_unchanged_and_fluorescence_subsets_w
     with pytest.raises(ValueError, match="channels R, G and B of an RGB imaging unit"):
         p.apply(pixels, channel_axis=0, channels=["B", "G", "R"])
     fluorescence = Parameters(
-        "percentile 1-99.8", "fov", "g", True, (1.0, 2.0, 3.0), (4.0,) * 3, ("A", "B", "C")
+        "percentile 1-99.8", "fov", "g", True, (1.0, 2.0, 3.0), (4.0,) * 3, ("A", "B", "D")
     )
-    assert fluorescence.select(["C"]).channels == ("C",)
+    assert fluorescence.select(["D"]).channels == ("D",)
 
 
 def test_rgb_rows_need_the_rgb_channel_ids_in_order():

@@ -10,8 +10,9 @@ This release **changes some results and refuses some inputs that v0.10.0 accepte
 change is listed under *Behaviour changes* below, with what to do. Fitted parameters, plane
 histograms (counts, limits, representatives, tails) and the Parquet table of ordinary inputs are
 bit-identical to v0.10.0 (`tools/dump_outputs.py`); what moves is the representative-error bound
-of float histograms, the intensity checks, the order statistics of `pooling="conditions"` at
-exact ties, and the refusals.
+of float histograms (and so the `exact` flags and the `approximate_parameters` warning that read
+it), the intensity checks, the order statistics of `pooling="conditions"` at exact ties (and the
+fitted parameters that read them), and the refusals.
 
 ### Behaviour changes (read before upgrading)
 
@@ -75,8 +76,12 @@ value and what to do. Nothing is repaired silently.
   110 float bounds rise by 1 to 256 ulps (at most 4.7e-14 relative); in the v0.7.0 parity
   corpus, 78 of 174 float bounds rise. Ranges where every reachable bin holds a single float64
   have a bound of exactly 0. No count, limit, representative, tail mean or fitted parameter
-  changes. The exact bound costs about 2 ms per 10,000-bin float histogram, once, when it is
+  changes from this bound. The exact bound costs about 2 ms per 10,000-bin float histogram, once, when it is
   first read (it is cached).
+- **Float planes whose every reachable bin holds one float64 are now exact (#129, L38).** Their
+  `max_representative_error` is `0`, so `ImageSummary.exact`, `Parameters.exact` and
+  `normalization_exact` become true and the `approximate_parameters` warning is no longer raised
+  for them. Example: `[1.0, nextafter(1.0)]` with 2 bins had a bound of 5.55e-17 and now has 0.0.
 - **Exact ranks for `pooling="conditions"` (#128).** `fit` weights conditions by exact
   fractions, so a cumulative weight exactly at `q/100` of the total is no longer rounded past
   it. On exact integer data a percentile or median at such a tie can move by a whole value (the

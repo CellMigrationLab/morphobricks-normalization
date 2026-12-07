@@ -4,13 +4,137 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
-## Unreleased
+## Unreleased (v0.11.0)
 
-No change of any computed number, histogram or table; development tooling, two speed-ups with
-identical outputs, and refusals of inputs that crashed or were misread.
+This release **changes some results and refuses some inputs that v0.10.0 accepted**. Every such
+change is listed under *Behaviour changes* below, with what to do. Fitted parameters, plane
+histograms (counts, limits, representatives, tails) and the Parquet table of ordinary inputs are
+bit-identical to v0.10.0 (`tools/dump_outputs.py`); what moves is the representative-error bound
+of float histograms, the intensity checks, the order statistics of `pooling="conditions"` at
+exact ties, and the refusals.
+
+### Behaviour changes (read before upgrading)
+
+**Inputs refused that v0.10.0 accepted.** Each one is refused with a message that names the
+value and what to do. Nothing is repaired silently.
+
+- **Reserved channel IDs (#122, owner decision 46).** A channel ID now follows the Spec's whole
+  rule (experiment-v1 §3.2), compared without regard to case. The Spec's reserved names are
+  refused: `c`, `z`, `t`, `z0`, `z1`, `cell`, `nucleus`, `cytoplasm`, `expanded_nucleus`,
+  `ring`, `whole`, `condition`, `biological_repeat`, `technical_repeat`, `repeat`,
+  `position_id`, `label_id`, `image_file`, `image_path`, `mask_file`, `patch_file`, `patch_id`.
+  So are the missing-value words (`""`, `NA`, `nan`, `none`, `null`, `n/a`, `<NA>`). A column
+  such as `Histogram_*_NA` used to read back as missing. **Fix: rename the channel** (for example
+  `C` → `C1`, `NA` → `NA_488`). `R`, `G`, `B` and near misses such as `c1`, `t0`, `label` and
+  `NA_488` stay valid.
+- **Negative stain vectors and whites below the floor (#129).** A `custom_od` stain vector with
+  a negative component is refused (a negated eosin vector flipped the sign of the map).
+  `stain_vectors_from_regions` refuses a region whose mean optical density is negative in a
+  channel. A white below `optical_density.FLOOR` (1) is refused. **The v0.6.0 parity case
+  "collinear opposite sign" is now refused** as a negative vector, not as collinear
+  (`REFUSED_SINCE_129` in `tests/test_stain_check_options.py`). Negative optical density of a
+  pixel brighter than the white, and negative concentrations, are still kept and counted, never
+  clamped (contract §3.4).
+- **`group=""` (#129).** `Parameters(group="")` and `fit(..., group="")` are refused: an empty
+  group was written blank and read back as `None`, so `from_columns(to_columns(p)) != p`.
+  Give a group name, or `None` for no group.
+- **One source file under two labels (#129).** `image_summaries` refuses a file whose planes
+  carry two sets of condition or repeat labels, as `iter_image_summaries` did. Before, it split
+  the file into two images.
+- **In-memory histograms follow the reader's rules (#106).** `PlaneHistogram` and
+  `HistogramTail`, built by a calling brick, refuse what the Parquet reader refuses: an
+  unsupported pixel type, a bin count that is not a whole number in the type's range, integer
+  limits that are not whole numbers in the dtype's range, text limits, and a tail mean or std of
+  `None`, text or past float64. NumPy integer limits and bin counts are stored as Python `int`.
+- **Plane IDs (L42).** `make_plane_id` refuses what `parse_plane_id` refuses: a `z` or `t` that
+  is negative, `bool` or not a whole number (`z=-1`, `z=True`, `z=2.0`), and a path that is not
+  text or is empty. Every plane ID it makes now reads back.
+- **Conditions weights whose float64 is 0 or not finite (L37, owner decision 40).**
+  `WeightedHistogram` (and so `pooling="conditions"`) refuses a weight that is not positive, a
+  `Fraction` or integer weight whose float64 underflows to 0 or overflows, and weights whose
+  weighted pixel count passes float64's range. Their mean and standard deviation would have
+  been silently wrong. The weights `fit` makes are never in this range.
+
+**Inputs accepted that v0.10.0 refused or misread.**
+
+- `from_columns` reads a NumPy floating NaN (`np.float32('nan')`, `np.float16`) as blank, as
+  it reads Python NaN and `None` (#129). It used to refuse it as "must hold a finite number".
+- A stain vector with very large finite components (1e300, 1e308) is accepted with its unit
+  vector (#129): the norm is taken after an exact power-of-two division. v0.10.0 failed with
+  NumPy's `LinAlgError`. A vector v0.10.0 accepted keeps its unit vector bit for bit.
+- `scalar_inputs.float32_exact` compares in the input's own dtype: a `longdouble` value of
+  `1 + 2**-60` now reports `float32_exact` False (#129).
+
+**Numbers that change.**
+
+- **`max_representative_error` of float histograms is a true upper bound (#129, L38, owner
+  decision 38).** It is now the exact largest distance from a float64 of a reachable bin to its
+  representative, rounded outwards, for every range (before: `(hi/2 - lo/2)/n`, which could be
+  below the true distance by a few ulps; #129 fixed subnormal limits only). Tails use the exact
+  distance from the mean to the tail's ends for floats as for integers. In the standard dump,
+  110 float bounds rise by 1 to 256 ulps (at most 4.7e-14 relative); in the v0.7.0 parity
+  corpus, 78 of 174 float bounds rise. Ranges where every reachable bin holds a single float64
+  have a bound of exactly 0. No count, limit, representative, tail mean or fitted parameter
+  changes. The exact bound costs about 2 ms per 10,000-bin float histogram, once, when it is
+  first read (it is cached).
+- **Exact ranks for `pooling="conditions"` (#128).** `fit` weights conditions by exact
+  fractions, so a cumulative weight exactly at `q/100` of the total is no longer rounded past
+  it. On exact integer data a percentile or median at such a tie can move by a whole value (the
+  issue's example: median 2.0 → 1.0). Totals past 2**53 take an exact rational rank too. With
+  equal pixel counts the ranks are `PooledHistogram`'s, as before.
+- **Repeat intensity check (#134, #21, #22).** `repeat_intensity_shift` treats the biological
+  repeat as the unit, as MorphoCoverage does: a repeat's value is the mean of its images'
+  medians, judged against all the repeats of its condition (Hampel rule, robust SD = MAD ×
+  1.482602218505602, SD where the MAD is 0). A condition with fewer than
+  `checks.MIN_REPEATS_JUDGED` (4) repeats is not judged, and an info note says so. Owner-approved
+  on 7 December 2026 (false flags per repeat 1.1% → 5.3% without a shift; a shifted repeat found
+  in 112/127 → 103/127 cases). The messages name the repeat's mean of medians and the median of
+  the repeats.
+- **Image outlier check (#22, L39).** Where the MAD of the other images is 0 their SD is used
+  instead (the warning says so). Where every value compared with is the same, an
+  `image_outlier_not_assessable` or `repeat_shift_not_assessable` note (severity `info`) says
+  so, and no scale is invented. L39 adds an exact-constant guard before the SD fallback: values
+  that are all equal have zero spread before any SD is computed, and a repeat whose images all
+  have the same median takes that median exactly (a mean of equal floats can round away from it,
+  and that rounding noise was judged as a spread). A deviation or distance past float64's range
+  is stated in the same notes ("overflow") instead of being flagged or skipped silently.
+- **Saturation that cannot be assessed is said (#112).** An integer image whose saturated
+  fraction is blank, because the dtype maximum shares a bin or tail with lower values, gets one
+  `saturation_not_assessable` note (new severity `"info"`, `issues.INFO`). The info notes come
+  after every warning.
+- **`saturated_count` (#120)** is public. The one change in the summaries: a robust-range
+  histogram whose overflow holds only the dtype maximum now has an exact saturated fraction
+  instead of a blank.
+- **Signed zero in the range check (#129).** `outside_robust_count` counts by value, with -0.0
+  equal to +0.0, as the tails do. With a robust limit of +0.0, the -0.0 pixels no longer count
+  as outside.
+- **Exact integer counts at huge totals (#29/#135, owner decision 41).** Integer planes wider
+  than 16 bits are binned by integer arithmetic. In v0.10.0, a plane of such a type with a
+  span of at most 2**24 values and 2**52 pixels or more summed its counts in float64, which can
+  round a count. The counts are now exact integers. This is a correction, kept on purpose. No
+  real plane has 2**52 pixels, and below that the counts are bit-identical.
+- **`estimate_histogram_memory` is lower** for 32- and 64-bit integer planes (#29): the
+  2**24-entry per-value table it used to add is no longer allocated.
+- **File mode of `plane_histograms.parquet` (#129).** The file is created with mode 0666 less
+  the umask (0644 with umask 022), like any other file. It used to be 0600.
 
 ### Added
 
+- **API for the calling bricks:** `Parameters.unapply` and an optional `clip` on
+  `Parameters.apply` (#119; `clip=None` gives v0.10.0's bits); `resolve_normalization_request`
+  (#118, contract §8.4); `scope_incomplete` (#96, fit's scope check without pooling);
+  `saturated_count` (#120); `records.parse_plane_id`, the exact inverse of `make_plane_id`
+  (#122); `integrity.check_histogram` (#106).
+- `tests/test_brick_api_surface.py` pins every name the calling bricks import and the
+  signatures of the methods they call (#123; rescanned for the release wave, L40:
+  CellPatcher 814e6e7, MorphoFeature c4b4073, MorphoCoverage a3d95c8, preprocessing 2051257,
+  with `tools/api_surface_scan.py`).
+- Release evidence tools: `tools/bench.py` (#60; it records a digest of every case's output so
+  old and new runs can be shown to agree), `tools/compare_dumps.py` (field-by-field comparison
+  of two `dump_outputs` files), `tools/intensity_ledger.py` (the warnings and notes of
+  `intensity_checks` on designed and random experiments, compared between two versions) and
+  `tests/bound_l38_cases.py` (the before/after of every L38 bound in the parity corpus,
+  `tests/data/bound_l38_before_after.json`).
 - **MorphoBricks-Spec ADR 0014's shared gates** (one core, one orchestration, thin routes):
   `tools/gates/`, vendored from the Spec with `tools/vendor_gates.py` and pinned in
   `tools/gates.PIN` (checked by `tests/test_gates_pin.py` and the CI job `spec-pin`); the
@@ -21,10 +145,6 @@ identical outputs, and refusals of inputs that crashed or were misread.
 
 ### Changed
 
-- **Repeat intensity check (#134).** `repeat_intensity_shift` follows MorphoCoverage's repeat rule (robust
-  deviation, SD fallback where it is 0); a condition with fewer than `checks.MIN_REPEATS_JUDGED` (4) biological
-  repeats with the channel is no longer judged: one info note says so. Owner-approved on 7 December 2026 (false
-  flags per repeat 1.1% → 5.3% without a shift; shifted repeat found 112/127 → 103/127).
 - `tools/code_rules.py` is now the Spec's `tools/gates/code_rules.py` (same rules; only its
   docstring differs), so its SHA-256 test is replaced by the gates' pin test.
 - **The gates' baseline is empty** (ADR 0014 S2, structure only: every output is bit-identical,
@@ -46,6 +166,11 @@ identical outputs, and refusals of inputs that crashed or were misread.
 - **Integer planes pool through a table, without sorting every bin** (#34): 1,000 uint16
   planes of 256 × 256: 5.7 s → 1.1 s; pooled values, counts and statistics are byte-identical
   (floats, tail means and -0.0 keep the sorting route).
+- **Wide integer planes are binned by arithmetic** (#29): no per-value table of the min..max
+  span. uint32 256 × 256 with a span of 2**24: 123 ms → 0.9 ms (`tools/bench.py --quick`, best
+  of 5); counts identical (the one exception at 2**52 pixels is under *Numbers that change*).
+- **Radix selection takes digits only of the keys sharing a wanted prefix** (#30): robust
+  ranges of 32- and 64-bit planes 1.05-1.4× faster, identical order statistics.
 
 ### Fixed (audit of 6 December 2026)
 

@@ -649,9 +649,30 @@ an unusable conversion request when planning, before it reads an image:
   above 50 refused (`custom_od` below).
 
 It raises the exceptions `to_scalar` raises for these inputs, with the same messages, and
-returns `None` when the request is usable. The types and messages are those of v0.6.0 except for
-the two safety fixes of PR #98 (a polarizer that is not a `str`; masked content nested in object
-arrays or sequences), which v0.6.0 accepted or refused later with another message. `to_scalar` runs the same code first, so there is one
+returns `None` when the request is usable. The types and messages are those of v0.6.0 except
+where a later version changed what is accepted:
+
+- the two safety fixes of PR #98 (a polarizer that is not a `str`; masked content nested in
+  object arrays or sequences), which v0.6.0 accepted or refused later with another message;
+- since v0.11.0 (#129), a stain vector with a negative component is refused, with its own
+  message. v0.6.0 accepted one, so a fully negated vector flipped the sign of the map; the
+  v0.6.0 parity case "collinear opposite sign" (a vector and its negation) is now refused as a
+  negative vector, not as collinear (`REFUSED_SINCE_129` in
+  `tests/test_stain_check_options.py`). This concerns the *declared or estimated stain vectors*
+  only: a pixel brighter than the white has a negative optical density, which is kept (never
+  clamped) and counted in `above_white_fraction`, and negative concentrations are kept too
+  (`negative_fraction`);
+- since v0.11.0 (#129), a white below `FLOOR` (1) is refused with its own message (v0.6.0
+  accepted one above 0, and a subnormal white gave a non-finite map); the message of v0.6.0's
+  `(0, 255]` refusal is kept;
+- since v0.11.0 (#129), the norm of a stain vector is taken after an exact power-of-two
+  division, so a vector with very large finite components (1e300, 1e308) is accepted with the
+  unit vector of the same direction. Before, the squared norm overflowed and the request failed
+  with NumPy's `LinAlgError` ("SVD did not converge"; v0.10.0, 1e300 and 1e308). A vector that
+  was accepted keeps its unit vector bit for bit (20,000 random positive vectors of scales
+  1e-5 to 1e149, v0.10.0 against v0.11.0).
+
+`to_scalar` runs the same code first, so there is one
 implementation: an argument error is reported before any pixel or `axes` check, and only the
 pixels and `axes` are checked after it. `check_options` needs NumPy only, whatever the preset.
 

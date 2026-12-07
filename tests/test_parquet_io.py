@@ -17,6 +17,7 @@ from morphobricks_normalization import (
     csv_io,
     make_plane_id,
     parquet_io,
+    parse_plane_id,
     read_plane_histogram_table,
     read_plane_histograms,
     write_plane_histograms,
@@ -215,6 +216,36 @@ def test_plane_id_has_both_coordinates_and_no_channel(tmp_path):
     # An axis the image does not have is coordinate 0, also when given as None.
     assert (record(z=None).z, record(z=None).plane_id) == (0, record().plane_id)
     assert make_plane_id("img.tif", z=None, t=2) == "img.tif::z=0,t=2"
+
+
+@pytest.mark.parametrize(
+    ("path", "z", "t"),
+    [
+        ("img.tif", -1, 0),
+        ("img.tif", True, 0),
+        ("img.tif", 2.0, 0),
+        ("img.tif", 0, -3),
+        ("img.tif", 0, "1"),
+        ("img.tif", np.True_, 0),
+        ("", 0, 0),
+        (None, 0, 0),
+    ],
+)
+def test_make_plane_id_refuses_what_parse_plane_id_refuses(path, z, t):
+    # L42: "img.tif::z=-1,t=0", "img.tif::z=True,t=0", "img.tif::z=2.0,t=0" and "::z=0,t=0"
+    # were written, and parse_plane_id refused to read them back.
+    with pytest.raises(ValueError, match="plane coordinate|source_relative_path"):
+        make_plane_id(path, z=z, t=t)
+
+
+@pytest.mark.parametrize(
+    ("z", "t"), [(0, 0), (None, None), (np.int64(4), np.uint16(7)), (10**6, 1)]
+)
+def test_every_plane_id_made_is_read_back(z, t):
+    plane_id = make_plane_id("a/b::c.tif", z=z, t=t)
+    assert parse_plane_id(plane_id) == ("a/b::c.tif", int(z or 0), int(t or 0))
+    path, z_read, t_read = parse_plane_id(plane_id)
+    assert make_plane_id(path, z=z_read, t=t_read) == plane_id
 
 
 def test_mixed_bin_counts_are_rejected(tmp_path):

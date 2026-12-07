@@ -72,10 +72,11 @@ def rank_index(cumulative: np.ndarray, total: int, q: float) -> int:
     """Return the first entry whose integer cumulative weight reaches ``ceil(q / 100 * total)``.
 
     The rank is :class:`PooledHistogram`'s, ``max(1, ceil(q / 100 * total))`` in float64, for
-    every total an int64 can hold, so unit weights give its numbers exactly; a larger total
-    takes the exact product of ``q / 100`` (as a float64) and the total.
+    every total float64 holds exactly (up to 2**53), so unit weights give its numbers exactly; a
+    larger total takes the exact product of ``q / 100`` (as a float64) and the total, since a
+    rounded total could move the rank past an exact tie.
     """
-    if total <= INT64_MAX:
+    if total <= 2**53:  # float64 holds the total exactly: PooledHistogram's rank, bit for bit
         rank = max(1, int(np.ceil(q / 100 * total)))
     else:
         rank = max(1, math.ceil(Fraction(q / 100) * total))

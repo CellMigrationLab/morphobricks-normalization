@@ -8,6 +8,7 @@ import pytest
 
 from morphobricks_normalization import (
     NormalizationSettings,
+    PlaneHistogram,
     PlaneRecord,
     PooledHistogram,
     WeightedHistogram,
@@ -149,3 +150,20 @@ def test_mean_and_std_keep_their_float_weights():
     floats = WeightedHistogram(parts, [1100 / p.pixel_count for p in parts])
     assert (exact.mean, exact.std) == (floats.mean, floats.std)
     assert exact.weights.tolist() == floats.weights.tolist()
+
+
+def test_a_total_past_2_53_keeps_an_exact_tie_at_the_median():
+    # Review of #136: two prime pixel counts give whole weights k = lcm / n whose total, about
+    # 2e18, float64 rounds; the rank then moved past the exact half and the median was 20.
+    n_a, n_b = 1_000_000_007, 999_999_937
+    parts = [
+        PooledHistogram(
+            [PlaneHistogram(np.dtype(np.uint8), 1, v, v, np.array([n], np.int64), n, n, v, v)]
+        )
+        for v, n in ((10, n_a), (20, n_b))
+    ]
+    weights = [Fraction(n_a, n_a), Fraction(n_a, n_b)]
+    whole, _ = whole_weights(weights)
+    assert 2**53 < whole[0] * n_a + whole[1] * n_b < 2**63
+    weighted = WeightedHistogram(parts, weights)
+    assert weighted.percentile(50) == weighted.median == 10.0

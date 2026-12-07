@@ -404,9 +404,10 @@ def make_plane_id(source_relative_path: str, *, z: int | None = 0, t: int | None
                 "axis), or None for an axis the image does not have."
             )
     if not isinstance(source_relative_path, str) or not source_relative_path:
+        kind = "text" if not isinstance(source_relative_path, str) else "non-empty text"
         raise ValueError(
-            f"{source_relative_path!r} is not a source_relative_path: a plane_id needs the "
-            "image's path relative to the experiment folder, as non-empty text."
+            f"A plane_id needs the image's path relative to the experiment folder: its "
+            f"source_relative_path must be {kind}; got {source_relative_path!r}."
         )
     coords = ",".join(
         f"{name}={0 if value is None else int(value)}" for name, value in (("z", z), ("t", t))

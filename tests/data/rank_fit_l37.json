@@ -1,0 +1,71 @@
+{
+ "before": "v0.10.0",
+ "after": "HEAD",
+ "fits": 1604,
+ "moved": [
+  {
+   "case": "issue128",
+   "method": "robust_zscore",
+   "before_offset": [
+    2.0
+   ],
+   "before_scale": [
+    2.965204437011204
+   ],
+   "after_offset": [
+    1.0
+   ],
+   "after_scale": [
+    1.482602218505602
+   ]
+  },
+  {
+   "case": "rand31",
+   "method": "robust_zscore",
+   "before_offset": [
+    3.0
+   ],
+   "before_scale": [
+    4.447806655516806
+   ],
+   "after_offset": [
+    2.0
+   ],
+   "after_scale": [
+    2.965204437011204
+   ]
+  },
+  {
+   "case": "rand45",
+   "method": "robust_zscore",
+   "before_offset": [
+    4.0
+   ],
+   "before_scale": [
+    2.965204437011204
+   ],
+   "after_offset": [
+    3.0
+   ],
+   "after_scale": [
+    1.482602218505602
+   ]
+  },
+  {
+   "case": "rand165",
+   "method": "robust_zscore",
+   "before_offset": [
+    3.0
+   ],
+   "before_scale": [
+    4.447806655516806
+   ],
+   "after_offset": [
+    2.0
+   ],
+   "after_scale": [
+    2.965204437011204
+   ]
+  }
+ ]
+}

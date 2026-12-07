@@ -68,6 +68,7 @@ __all__ = [
     "fit",
     "offset_column",
     "scale_column",
+    "scope_incomplete",
 ]
 _MAX_LISTED = 5
 
@@ -194,6 +195,52 @@ def fit(
     )
 
 
+def scope_incomplete(
+    records: Iterable[PlaneRecord],
+    settings: NormalizationSettings,
+    *,
+    group: str | None = None,
+    channels: Iterable[str] | None = None,
+) -> ChannelScopeIncompleteError | None:
+    """Return the refusal :func:`fit` would raise for these rows' channel presence, or None.
+
+    A check-only helper (#96) for a calling brick that decides, before reading any image,
+    whether a group of ``plane_histograms.parquet`` rows is scope-complete: whether every row
+    has every channel to fit, the condition :func:`fit` refuses as ``A_SCOPE_INCOMPLETE``.
+    It runs the same code as :func:`fit` up to that refusal (the settings check, the rows'
+    checks, the requested channels, the RGB exemption and ``partial_channels``) and pools
+    nothing, so the answer and the message are :func:`fit`'s own.
+
+    Parameters
+    ----------
+    records
+        The ``plane_histograms.parquet`` rows of one group, as given to :func:`fit`.
+    settings
+        The run's settings; with ``partial_channels="planes_with_channel"`` a channel only
+        some rows have is the user's choice, not a refusal, so None is returned.
+    group
+        The group's name in the message, as for :func:`fit`.
+    channels
+        The channel IDs to fit, as for :func:`fit`; default every channel some row has.
+
+    Returns
+    -------
+    ChannelScopeIncompleteError or None
+        The error :func:`fit` would raise for these rows and arguments (not raised here), or
+        None when :func:`fit` would not refuse the group for channel presence. RGB rows
+        always hold R, G and B, so they give None.
+
+    Raises
+    ------
+    MethodNotAllowedError, ValueError, TypeError
+        As :func:`fit`, for what it refuses before the channel presence: settings that need
+        another statistics source, no rows or objects that are not rows, a repeated
+        ``plane_id``, a requested channel in no row, or RGB rows without R, G and B.
+    """
+    check_settings(settings, statistics_file=True)
+    return _record_scope(records, channels, group, settings)[3]
+
+
 def _pixel_items(
     pixels: np.ndarray, channel_axis: int | None, channels: Iterable[str] | None, rgb: bool
 ) -> tuple[dict[str, PlaneHistogram], tuple[str, ...], tuple[list[Issue], list[str]]]:
@@ -217,6 +264,35 @@ def _record_items(
     settings: NormalizationSettings,
 ) -> tuple[list[PlaneRecord], tuple[str, ...], tuple[list[Issue], list[str]]]:
     """Return the rows, the IDs to fit, partial-presence warnings and planes left out."""
+    items, wanted, lacking, refusal = _record_scope(statistics, channels, group, settings)
+    if refusal is not None:
+        raise refusal
+    excluded = [
+        f"{record.plane_id} (channel {channel})"
+        for record in items
+        for channel, histogram in zip(record.channels, record.histograms, strict=True)
+        if channel in wanted and histogram.is_empty
+    ]
+    return items, wanted, (_partial_presence(lacking, len(items), group), excluded)
+
+
+def _record_scope(
+    statistics: Iterable[PlaneRecord],
+    channels: Iterable[str] | None,
+    group: str | None,
+    settings: NormalizationSettings,
+) -> tuple[
+    list[PlaneRecord],
+    tuple[str, ...],
+    dict[str, tuple[str, ...]],
+    ChannelScopeIncompleteError | None,
+]:
+    """Return the rows, the IDs to fit, the planes lacking each, and the scope refusal or None.
+
+    The one channel-presence rule of :func:`fit` and :func:`scope_incomplete` (#96): the rows'
+    own checks, the requested channels, the RGB exemption (RGB rows always hold R, G and B)
+    and ``partial_channels``. Nothing is pooled.
+    """
     rgb = settings.image_type == "rgb"
     items = _records(statistics, group)
     if rgb:  # refuse before the rows are pooled
@@ -224,16 +300,11 @@ def _record_items(
     wanted = _wanted_channels(items, channels, group)
     if rgb:
         check_rgb_selection(list(wanted), tuple(sorted(RGB_CHANNELS)))
-    excluded = [
-        f"{record.plane_id} (channel {channel})"
-        for record in items
-        for channel, histogram in zip(record.channels, record.histograms, strict=True)
-        if channel in wanted and histogram.is_empty
-    ]
     lacking = {} if rgb else _lacking_planes(items, wanted)
+    refusal = None
     if lacking and settings.partial_channels == "refuse":
-        raise _scope_incomplete(lacking, len(items), group)
-    return items, wanted, (_partial_presence(lacking, len(items), group), excluded)
+        refusal = _scope_incomplete(lacking, len(items), group)
+    return items, wanted, lacking, refusal
 
 
 def _where(group: str | None, channels: tuple[str, ...], rgb: bool) -> str:

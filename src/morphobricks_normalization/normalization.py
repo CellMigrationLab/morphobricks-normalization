@@ -75,7 +75,7 @@ class NormalizationParameters:
             and wrap the normalized values.
         """
         result_dtype = _result_dtype(dtype)
-        limits = None if clip is None else _clip_limits(clip)
+        limits = None if clip is None else clip_limits(clip)
         result = (np.asarray(pixels, dtype=np.float64) - self.offset) / self.scale
         if limits is not None:
             np.clip(result, *limits, out=result)
@@ -96,7 +96,7 @@ def _result_dtype(dtype: np.dtype | type | str) -> np.dtype:
     return result
 
 
-def _clip_limits(clip: tuple[float, float]) -> tuple[float, float]:
+def clip_limits(clip: tuple[float, float]) -> tuple[float, float]:
     """Return ``clip`` as two finite floats with ``low < high``, or refuse it by name."""
     try:
         if isinstance(clip, str | bytes):

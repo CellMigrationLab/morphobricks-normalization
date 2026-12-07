@@ -6,11 +6,13 @@ and high percentiles are inverse-CDF percentiles of the pooled histogram
 (:class:`~morphobricks_normalization.pooling.PooledHistogram`), exact for 8- and
 16-bit histograms. Images are never read.
 
-The saturated fraction counts the pixels equal to the pixel type's maximum. It
-is known exactly only for integer planes, and only when the maximum value has a
-bin of its own (not the overflow of a robust range, contract §1.4); a plane
-whose maximum stays below the type's maximum has no saturated pixel whatever its
-binning. Otherwise the fraction is blank (None).
+The saturated fraction counts the pixels equal to the pixel type's maximum, with
+:func:`saturated_count`. It is known exactly only for integer planes, and only
+when the maximum value is in a bin (or a robust-range tail, contract §1.4) of its
+own; a plane whose maximum stays below the type's maximum has no saturated pixel
+whatever its binning. Otherwise the fraction is blank (None); floating-point
+pixels have no saturation level at all. :func:`saturated_count` also takes the
+camera's significant bits (issue #120).
 
 :meth:`ImageSummary.to_row` gives the columns of contract §7.1, channels in
 CellProfiler-style columns named by canonical channel ID (N41, N42 as amended by
@@ -32,6 +34,7 @@ import numpy as np
 from .channels import check_channel_ids
 from .dtypes import is_integer
 from .float_text import positive_zero
+from .histogram import PlaneHistogram
 from .pooling import NoValidPixelsError, PooledHistogram
 from .records import PlaneRecord, duplicate_planes, same_channels_per_image
 from .settings import DEFAULT_PERCENTILE
@@ -364,23 +367,94 @@ def _summary(planes: list[PlaneRecord], percentile: tuple[float, float]) -> Imag
     )
 
 
-def _saturated_fraction(histograms, valid_pixels: int) -> float | None:
-    dtype = histograms[0].dtype
+def saturated_count(histogram: PlaneHistogram, significant_bits: int | None = None) -> int | None:
+    """Return the saturated pixels of an integer plane's histogram; None if the bins cannot tell.
+
+    A pixel is saturated when it is at or above the saturation level: ``2**significant_bits - 1``
+    when ``significant_bits`` is given (a 12-bit camera stored in uint16: 4095), capped at the
+    pixel type's maximum, else the pixel type's maximum (the definition of MorphoRelate's
+    ``raw_ranges.saturation_level`` and ``count_at_or_above``, issue #120).
+
+    Parameters
+    ----------
+    histogram
+        The histogram of one integer plane.
+    significant_bits
+        The bits the camera filled, from 1 to the pixel type's bits; None for the pixel type's
+        maximum.
+
+    Returns
+    -------
+    int or None
+        The exact number of pixels at or above the level: 0 when the plane's maximum is below
+        it. None when a bin, or a tail of a robust range (contract §1.4), holds the level
+        together with lower values, so the count is not known from the histogram; one bin per
+        value always gives the count.
+
+    Raises
+    ------
+    ValueError
+        For a float histogram (floats have no saturation level), or ``significant_bits`` that is
+        not a whole number from 1 to the pixel type's bits.
+    """
+    dtype = np.dtype(histogram.dtype)
     if not is_integer(dtype):
+        raise ValueError(
+            f"A {dtype} histogram has no saturated pixels: floating-point pixels have no "
+            "saturation level. Count saturation on integer planes only."
+        )
+    info = np.iinfo(dtype)
+    level = int(info.max)
+    if significant_bits is not None:
+        if (
+            isinstance(significant_bits, bool)
+            or not isinstance(significant_bits, (int, np.integer))
+            or not 1 <= significant_bits <= info.bits
+        ):
+            raise ValueError(
+                f"significant_bits must be a whole number from 1 to {info.bits} for {dtype} "
+                f"pixels; got {significant_bits!r}. Give the bits the camera filled, or None "
+                "for the pixel type's maximum."
+            )
+        level = min(2 ** int(significant_bits) - 1, level)
+    return _count_at_or_above(histogram, level)
+
+
+def _count_at_or_above(histogram: PlaneHistogram, level: int) -> int | None:
+    """Return the pixels at or above ``level``; None if a bin or tail holds lower values too."""
+    if histogram.is_empty or histogram.pixel_max < level:
+        return 0
+    if histogram.pixel_min >= level:
+        return histogram.valid_pixel_count
+    total = 0
+    if not histogram.overflow.is_empty:
+        # The overflow holds whole numbers from binning_max + 1 up to pixel_max >= level.
+        if histogram.binning_max + 1 < level:
+            return None
+        total += histogram.overflow.count
+    if not histogram.underflow.is_empty and histogram.binning_min > level:
+        # The underflow holds pixel_min < level up to binning_min - 1 >= level.
         return None
-    top = int(np.iinfo(dtype).max)
+    limits = histogram.integer_bin_limits()
+    for index in np.flatnonzero(histogram.counts)[::-1].tolist():
+        first, last = limits[index]
+        if first >= level:
+            total += int(histogram.counts[index])
+        elif last >= level:
+            return None
+        else:
+            break
+    return total
+
+
+def _saturated_fraction(histograms: list[PlaneHistogram], valid_pixels: int) -> float | None:
+    """Return the pixels at the type's maximum over ``valid_pixels``; None for floats or unknown."""
+    if not is_integer(histograms[0].dtype):
+        return None
     saturated = 0
     for hist in histograms:
-        if hist.is_empty or hist.pixel_max < top:
-            continue
-        if not hist.overflow.is_empty:
-            # The maximum lies above a robust range, among other overflow values.
+        count = saturated_count(hist)
+        if count is None:
             return None
-        # The maximum lies in the last occupied bin; its count is the number of
-        # saturated pixels only if the bin holds no other value.
-        index = int(np.flatnonzero(hist.counts)[-1])
-        first, last = hist.integer_bin_limits()[index]
-        if first != last:
-            return None
-        saturated += int(hist.counts[index])
+        saturated += count
     return saturated / valid_pixels

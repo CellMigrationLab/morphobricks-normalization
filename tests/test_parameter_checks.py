@@ -194,7 +194,12 @@ def test_a_channel_without_finite_pixels_is_not_exact_and_is_reported(missing):
         ("c/r/img.tif",),
     )
     assert "channel PHASE: it has no finite pixels" in issue.message
-    assert intensity_checks([summary]) == []  # the four checks of §7.2 are unchanged
+    # No warning; one image is one biological repeat, too few for the repeat check (#21). The
+    # channel without finite pixels has no note of its own: unchecked_channels names it.
+    issues = intensity_checks([summary])
+    assert [(i.severity, i.code, i.channel) for i in issues] == [
+        ("info", "repeat_shift_not_assessable", "DNA")
+    ]
 
 
 def test_partly_missing_planes_and_clean_channels_are_not_reported():

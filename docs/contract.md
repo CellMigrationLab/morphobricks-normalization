@@ -430,7 +430,7 @@ dependency, imported only when a table is read or written (PQ8).
 | Source statistics | Pooled plane histograms of a group (§1.2), or pixel arrays from which the library computes the same statistics | Not stored by the library |
 | `RepeatGroups` | Mapping from `(condition, biological_repeat)` to the repeat group's label (§4.2), built by the calling brick from `experiment_design.csv` | Not stored by the library |
 | `Parameters` | Offset and scale per channel of one group, with the canonical channel IDs they belong to (`channels`, N46 as amended by HV2) (§8) | Per-row columns (N21, N23) |
-| `Issue` | Severity, code, message, affected items, suggested action, and for the intensity checks the channel (`channel`, N52) | Reported by the calling brick |
+| `Issue` | Severity (`"warning"`, or `"info"` for a check that could not be made, §7.2), code, message, affected items, suggested action, and for the intensity checks the channel (`channel`, N52) | Reported by the calling brick |
 | `ImageSummary` | Intensity summary of one image, all Z and T planes pooled per channel (§7.1) | Not stored by the library (N50) |
 | `IntensityCheckSettings` | The limits of the intensity checks (§7.2) | Run configuration of the calling brick |
 
@@ -472,7 +472,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
 | `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote stays readable by `load_settings` (§8.3). |
-| `image_summaries`, `intensity_checks` | §7. |
+| `image_summaries`, `saturated_count`, `intensity_checks` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
@@ -1259,8 +1259,18 @@ file (N50). The columns are the shared columns `source_relative_path`,
 |---|---|
 | `Intensity_MedianIntensity_<ID>` | Median |
 | `Intensity_LowPercentile_<ID>`, `Intensity_HighPercentile_<ID>` | Default the 1st and 99.8th percentiles |
-| `Intensity_SaturatedFraction_<ID>` | Pixels equal to the type's maximum over valid pixels, for integer types whose histogram holds the maximum value in a bin of its own; blank otherwise (float images, or inexact top bins) |
+| `Intensity_SaturatedFraction_<ID>` | Pixels equal to the type's maximum over valid pixels (`saturated_count(histogram)` of each plane, below), for integer types whose histogram holds the maximum value in a bin (or robust-range tail) of its own; blank otherwise (float images, which have no saturation level, or inexact top bins) |
 | `Histogram_Exact_<ID>` | Whether every pooled histogram of the channel was exact; blank (`None`) for a channel without finite pixels, which has no statistics to be exact |
+
+`saturated_count(histogram, significant_bits=None)` (issue #120) is the number of saturated
+pixels of one integer plane's histogram: the pixels at or above `2**significant_bits - 1` (capped
+at the type's maximum) when the camera's significant bits are given (a 12-bit camera stored in
+uint16: 4095), else the pixels equal to the type's maximum, the definition of MorphoRelate's
+`raw_ranges.saturation_level` and `count_at_or_above` (MorphoRelate `a36958e`). The count is
+exact, or `None` when a bin, or a robust-range tail (§1.4), holds the level together with lower
+values; a plane whose maximum is below the level has 0. A float histogram is refused
+(`ValueError`: floating-point pixels have no saturation level), as are `significant_bits` that
+are not a whole number from 1 to the type's bits. Image summaries keep the type's maximum.
 
 `iter_image_summaries(records, percentile=(1.0, 99.8))` is the streaming form for large tables
 (issue #58): a generator that holds one image's planes at a time and yields the same
@@ -1277,7 +1287,7 @@ attributes of `ImageSummary` that hold one value per channel. A channel without 
 has blank values and is not checked; `unchecked_channels(summaries)` returns one
 `channel_without_finite_pixels` warning per such image and channel (`Issue.channel` set), so
 that a calling brick can show that the channel was not checked rather than healthy. It is
-separate from `intensity_checks`, whose four codes are unchanged.
+separate from `intensity_checks`, whose four warning codes are unchanged.
 
 ### 7.2 Checks
 
@@ -1286,17 +1296,41 @@ differences between conditions are never reported. A channel is compared only am
 images that have it (by ID); an image without it is neither compared nor counted. `settings` is an `IntensityCheckSettings`
 with the limits below (N51), stored by the calling brick with `to_dict()` and read back with
 `from_dict()`; None uses the defaults. A robust deviation is `MAD × 1.482602218505602` of the
-values compared with, around their median (`numpy.median`).
+values compared with, around their median (`numpy.median`), and the standard deviation (`ddof=1`)
+of the same values where that MAD is 0 (the detector rule below; issue #22, owner decision of 6
+December 2026). Where the standard deviation is 0 too (every value compared with is the same),
+no scale is invented: the comparison is said not assessable (below), never skipped in silence
+and never fired. Where the MAD is above 0 the outlier check is bit for bit what it was.
 
 | Code | Fires when | Setting, default |
 |---|---|---|
-| `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**) |
-| `repeat_intensity_shift` | In one condition and channel, the median of a biological repeat's image `median` values is more than `outlier_limit` robust deviations of the other repeats' image medians away from their median | `outlier_limit` 3.0; needs at least two biological repeats in the condition, and at least `min_images` images in the other repeats together (N53) |
+| `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**; this check only) |
+| `repeat_intensity_shift` | In one condition and channel, a biological repeat's value, the mean of its images' `median` values (images without the channel left out), is more than `outlier_limit` robust deviations of all the repeats' values of the condition from their median (`|x - median| > outlier_limit × robust deviation`) | `outlier_limit` 3.0; needs at least `MIN_REPEATS_JUDGED` = 4 biological repeats with the channel in the condition, whatever their number of images (`min_images` does not apply) |
 | `saturated_image` | `saturated_fraction` above `saturation_limit` in a channel | `saturation_limit` 0.01 |
 | `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
 
-A zero robust deviation (identical values) skips the comparison rather than firing. With two
-biological repeats, each is compared with the other, so a shift may be reported for both.
+A check that cannot be made is said so, as an `Issue` of severity `"info"` after every warning,
+never left silent, so that no warning is not read as a check passed (owner decision of 6 December
+2026):
+
+| Code | Said when | Where |
+|---|---|---|
+| `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have the same value (MAD and SD 0, issue #22); `items` lists such images | One per condition, biological repeat, channel and statistic |
+| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has the same value (zero spread, issue #22); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
+| `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
+
+The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of
+6 December 2026, issue #21; normalization does not import MorphoCoverage, which is downstream of
+it, ADR 0004). The biological repeat is the unit of replication
+(`sampling_unit/contrast_repeats.py`): a repeat's value is the mean of its fields, so a repeat of
+50 images weighs as much as a repeat of one, and the images of one repeat are never counted as
+repeats. A repeat is judged among all the repeats of its condition, itself included, with the
+Hampel identifier of `retrospective.inspection.stands_out` (spread `INFLUENCE_SPREAD` = 3.0, here
+`outlier_limit`), and its robust deviation is `robust_sd(values, "detector")` of
+`_robust_sd.py`: `MAD × 1.482602218505602`, and the standard deviation (`ddof=1`) of the same
+values where the MAD is 0 (most values tied). Groups of fewer than `INFLUENCE_MIN_FIELDS` = 4
+are not judged (`MIN_REPEATS_JUDGED`). The rule lives in `checks._robust_sd` and should later move to
+one shared home named by MorphoBricks-Spec.
 
 Each finding is one `Issue` (N52): one per image or repeat, channel and compared value (an
 image whose median and high percentile are both outliers gives two). Its message names the
@@ -1492,6 +1526,7 @@ Returned as `Issue` objects; processing continues and the calling brick reports 
 | `channel_partially_present` | With `partial_channels="planes_with_channel"` only: a fitted channel that only some planes of the group have (ADR 0003); its parameters come from those planes, as selected, the others are listed in `items` and `channel` names it. Without that choice the fit is refused (§9.1) |
 | `patches_discarded` | Patches without spread or finite pixels, listed in one warning with a suggested scope |
 | The four codes of §7.2 | Intensity checks |
+| `image_outlier_not_assessable`, `repeat_shift_not_assessable`, `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
 | `channel_without_finite_pixels` | An image channel without finite pixels, which the intensity checks cannot check (§7.1, `unchecked_channels`) |
 | `narrow_histogram_range` | A channel's central range covers fewer than `min_central_bins` bins in some planes (§1.4); reported by the preprocessing brick only |
 

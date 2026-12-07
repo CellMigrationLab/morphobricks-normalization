@@ -165,15 +165,33 @@ home = "morphobricks_normalization.summaries"
 what = "per-image intensity summaries, all Z and T planes pooled"
 
 [[math]]
+name = "saturated_count"
+home = "morphobricks_normalization.summaries"
+what = "the pixels of an integer histogram at or above 2**significant_bits - 1, else at the dtype maximum (#120)"
+edge_rules = "None when a bin or a robust-range tail holds the level with lower values; float histograms and bits outside 1..dtype bits refused"
+
+[[math]]
 name = "intensity_checks"
 home = "morphobricks_normalization.checks"
 what = "the warnings of contract §7.2 for a set of image summaries"
 
 [[math]]
+name = "_robust_sd"
+home = "morphobricks_normalization.checks"
+what = "robust SD, detector rule: MAD x NORMAL_CONSISTENCY, else the SD (ddof=1) where the MAD is 0; mirrors MorphoCoverage 3173588 _robust_sd.robust_sd(values, 'detector'), to move to one Spec-named shared home"
+edge_rules = "0.0 for a single value or identical values"
+
+[[math]]
+name = "_repeat_shifts"
+home = "morphobricks_normalization.checks"
+what = "biological repeats (each the mean of its image medians) that stand out among all repeats of a condition: |x - median| > outlier_limit x _robust_sd (MorphoCoverage 3173588 stands_out)"
+edge_rules = "fewer than MIN_REPEATS_JUDGED repeats with the channel: not judged, one info note"
+
+[[math]]
 name = "_compare"
 home = "morphobricks_normalization.checks"
-what = "distance from the median of the others in robust deviations (MAD x NORMAL_CONSISTENCY)"
-edge_rules = "None when within the limit or when the robust deviation is zero"
+what = "distance from the median of the others in robust deviations (_robust_sd: MAD x NORMAL_CONSISTENCY, the SD where the MAD is 0)"
+edge_rules = "None when within the limit; zero spread (all others equal) is reported as not assessable, never given a scale (#22)"
 
 # Time series (contract §3.7)
 [[math]]
@@ -204,6 +222,13 @@ what = "every time point's intensity distribution mapped onto the reference time
 name = "NORMAL_CONSISTENCY"
 home = "morphobricks_normalization.normalization"
 value = 1.482602218505602
+
+[[constants]]
+name = "MIN_REPEATS_JUDGED"
+home = "morphobricks_normalization.checks"
+value = 4
+scan_value = false
+why = "4 is too common (array ranks, axis counts) to tell apart from the repeat minimum; mirrors MorphoCoverage INFLUENCE_MIN_FIELDS (owner decision of 6 December 2026)"
 
 [[constants]]
 name = "EPSILON"
@@ -262,14 +287,17 @@ scan_value = false
 why = "owner decision of 6 December 2026: 100 is too common to tell apart from the percent bound 100"
 
 # --- G4: statistical primitives ---------------------------------------------------------------
-# The robust outlier rule of contract §7.2 is the median of absolute deviations of the other images'
-# values; checks is its one home.
+# The robust outlier rule of contract §7.2 is the median of absolute deviations of the values compared
+# with, and the SD (ddof=1) where that is 0 (the detector rule, checks._robust_sd); checks is its one
+# home. The rule mirrors MorphoCoverage's and should later move to one shared home named by the Spec.
+# Owner decisions of 6 December 2026 (#21, commit 5288cbc; #22, commit 0919522): "std with ddof" is
+# admitted here for the SD fallback, and MIN_REPEATS_JUDGED keeps scan_value = false.
 
 [primitives]
 extra = []
 
 [primitives.homes]
-"morphobricks_normalization.checks" = ["median of absolute deviations"]
+"morphobricks_normalization.checks" = ["median of absolute deviations", "std with ddof"]
 
 # --- G8, G9: no wrapper (no command line, no notebook) ----------------------------------------
 

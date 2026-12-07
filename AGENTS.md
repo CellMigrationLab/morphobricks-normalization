@@ -145,7 +145,13 @@ tools/bench.py      seeded, best-of-N timings of the kernels and end-to-end step
                     histograms per pixel type, sparse wide integers, pooling, fit, summaries
                     and checks, the Parquet table) with the package commit; `--quick` runs in
                     under a minute. Run base and change on one machine; a speed-up counts only
-                    with identical dump_outputs digests (#60)
+                    with identical dump_outputs digests (#60); each case records a digest of its
+                    output, so old and new runs are shown to agree
+tools/compare_dumps.py  field-by-field comparison of two dump_outputs files (raw values shown)
+tools/intensity_ledger.py  the warnings and notes of intensity_checks on designed and random
+                    experiments (`--out`), and their differences between two versions (`--compare`)
+tools/api_surface_scan.py  AST scan of what the calling bricks import from this package, the
+                    source of tests/test_brick_api_surface.py
 ```
 
 The six modules `dtypes` to `normalization` were moved from morphobricks-preprocessing

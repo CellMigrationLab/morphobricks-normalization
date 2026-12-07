@@ -37,7 +37,8 @@ src/morphobricks_normalization/
   integer_representatives.py  integer bin representatives (nearest float64 midpoint) and
                     their exact bound for 64-bit values float64 cannot hold (#28)
   integer_bins.py   whole-number bin starts and limits of integer planes, per-value counts
-                    summed into bins, the bin of a value: NumPy int64 where no step can
+                    summed into bins, the bin of a value and of an array of values
+                    (offset * n // width, no per-value table, #29): NumPy int64 where no step can
                     overflow, exact Python integers (as in v0.7.0) for wide 64-bit ranges
   ranges.py         HistogramSettings, RangeCheck, range_check_issues (Milestone 5)
   integrity.py      invariants every PlaneHistogram and HistogramTail checks when made
@@ -135,6 +136,11 @@ tools/pyarrow_gate.py  the ADR 0008 release gate's cross-version round trip (wri
                     pyarrow, check under another; CI job pyarrow-gate)
 tools/dump_outputs.py  bit-exact dump of the outputs for valid inputs and its SHA-256, to
                     show a change leaves them unchanged (run on base and change, compare)
+tools/bench.py      seeded, best-of-N timings of the kernels and end-to-end steps (plane
+                    histograms per pixel type, sparse wide integers, pooling, fit, summaries
+                    and checks, the Parquet table) with the package commit; `--quick` runs in
+                    under a minute. Run base and change on one machine; a speed-up counts only
+                    with identical dump_outputs digests (#60)
 ```
 
 The six modules `dtypes` to `normalization` were moved from morphobricks-preprocessing

@@ -65,6 +65,7 @@ from .check_texts import (
     few_repeats,
     number_text,
     ordinal,
+    overflowing_repeats,
     zero_spread_images,
     zero_spread_repeats,
 )
@@ -243,6 +244,23 @@ def _outlier(
     )
 
 
+def _repeat_values(
+    repeats: dict[str, list[ImageSummary]], channel: str
+) -> dict[str, tuple[float, int]]:
+    """Return each repeat's mean of its image medians in ``channel`` and its image count.
+
+    Repeats without the channel are left out. A mean past the float64 range is inf, which
+    :func:`_repeat_shifts` reports as not assessable, never judges.
+    """
+    values: dict[str, tuple[float, int]] = {}
+    for repeat, members in repeats.items():
+        medians = [v for s in members if (v := _value(s, "median", channel)) is not None]
+        if medians:
+            with np.errstate(over="ignore"):
+                values[repeat] = (float(np.mean(medians)), len(medians))
+    return values
+
+
 def _repeat_shifts(
     summaries: list[ImageSummary], settings: IntensityCheckSettings
 ) -> tuple[list[Issue], list[Issue]]:
@@ -264,19 +282,19 @@ def _repeat_shifts(
     for order, (condition, repeats) in enumerate(conditions.items()):
         channels = _channel_ids([s for members in repeats.values() for s in members])
         for channel in channels:
-            values: dict[str, tuple[float, int]] = {}
-            for repeat, members in repeats.items():
-                medians = [v for s in members if (v := _value(s, "median", channel)) is not None]
-                if medians:
-                    values[repeat] = (float(np.mean(medians)), len(medians))
+            values = _repeat_values(repeats, channel)
             if not values:
                 continue  # No image of the condition has finite pixels in it: unchecked_channels.
             if len(values) < MIN_REPEATS:
                 notes.append(few_repeats(condition, channel, list(values), MIN_REPEATS))
                 continue
             array = np.array([value for value, _ in values.values()])
+            with np.errstate(over="ignore", invalid="ignore"):
+                deviation, from_sd = _robust_sd(array)
+            if not (np.isfinite(array).all() and np.isfinite(deviation)):
+                notes.append(overflowing_repeats(condition, channel, list(values)))
+                continue
             typical = float(np.median(array))
-            deviation, from_sd = _robust_sd(array)
             if deviation == 0:
                 notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
                 continue

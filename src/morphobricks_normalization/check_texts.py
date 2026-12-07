@@ -77,6 +77,21 @@ def zero_spread_repeats(condition: str, channel: str, repeats: list[str], value:
     )
 
 
+def overflowing_repeats(condition: str, channel: str, repeats: list[str]) -> Issue:
+    """Return the note that a condition's repeat values or their spread overflow float64."""
+    return Issue(
+        INFO,
+        REPEAT_SHIFT_NOT_ASSESSABLE,
+        f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
+        f"cannot be assessed (overflow): for the {len(repeats)} biological repeats with this "
+        "channel, the mean of a repeat's image medians or the spread of those means exceeds the "
+        "largest float64, so no deviation can be measured.",
+        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
+        action=ZEROSPREAD_ACTION,
+        channel=channel,
+    )
+
+
 def few_repeats(condition: str, channel: str, repeats: list[str], minimum: int) -> Issue:
     """Return the note that a condition has fewer than ``minimum`` repeats with ``channel``."""
     n = len(repeats)

@@ -1,5 +1,6 @@
 """Repeat shifts among biological repeats (#21, #22) and checks that cannot be made (#112)."""
 
+import warnings
 from dataclasses import replace
 
 import numpy as np
@@ -250,3 +251,18 @@ def test_repeats_with_one_value_are_said_not_assessable():
         "mean of their image medians), so there is no spread to measure a shift in (median "
         "absolute deviation and standard deviation both 0)."
     )
+
+
+def test_repeat_values_past_the_float64_range_are_said_not_assessable():
+    """Review of #134: the mean of image medians near the float64 maximum overflowed to inf,
+    the deviation became NaN and the repeat check said nothing at all."""
+    big = np.finfo(np.float64).max
+    design = {
+        ("c", f"r{k}"): [np.full((8, 8), big * (0.9 if k < 4 else 0.1))] * 2 for k in range(5)
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        issues = intensity_checks(summaries_of(design))
+    notes = [i for i in issues if i.code == "repeat_shift_not_assessable"]
+    assert [i.items for i in notes] == [tuple(f"c/r{k}" for k in range(5))]
+    assert "(overflow)" in notes[0].message

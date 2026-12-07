@@ -67,6 +67,7 @@ from .summaries import (
     IncompatibleSummariesError,
     image_summaries,
     iter_image_summaries,
+    saturated_count,
     summary_columns,
 )
 from .table_format import (
@@ -148,6 +149,7 @@ __all__ = [
     "resolve_normalization_request",
     "rgb_percentile",
     "robust_z_score",
+    "saturated_count",
     "scope_groups",
     "scope_incomplete",
     "summary_columns",

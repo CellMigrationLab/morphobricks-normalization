@@ -21,6 +21,10 @@ identical outputs, and refusals of inputs that crashed or were misread.
 
 ### Changed
 
+- **Repeat intensity check (#134).** `repeat_intensity_shift` follows MorphoCoverage's repeat rule (robust
+  deviation, SD fallback where it is 0); a condition with fewer than `checks.MIN_REPEATS_JUDGED` (4) biological
+  repeats with the channel is no longer judged: one info note says so. Owner-approved on 7 December 2026 (false
+  flags per repeat 1.1% → 5.3% without a shift; shifted repeat found 112/127 → 103/127).
 - `tools/code_rules.py` is now the Spec's `tools/gates/code_rules.py` (same rules; only its
   docstring differs), so its SHA-256 test is replaced by the gates' pin test.
 - **The gates' baseline is empty** (ADR 0014 S2, structure only: every output is bit-identical,

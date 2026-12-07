@@ -1,18 +1,20 @@
 """The API surface the other bricks use (#123): every name they import, at the path they use.
 
 Generated from the consumers' actual imports of ``morphobricks_normalization``: an AST scan of
-every ``.py`` file (``src``, ``tests``, ``tools``) for ``import`` and ``from ... import``
-statements, ``importlib.import_module`` calls, attribute reads on the imported package or
-submodule, and dotted names in strings (``monkeypatch.setattr``). Commits read (6 December 2026):
+every ``.py`` file (``src``, ``tests``, ``tools``) and notebook for ``import`` and
+``from ... import`` statements, attribute reads on the imported package or submodule, and dotted
+names in strings (``monkeypatch.setattr``): ``tools/api_surface_scan.py``. The release-wave
+consumers were scanned again at their ``main`` on 7 December 2026 (L40); the others keep their
+scan of 6 December 2026:
 
-- CellPatcher ``67909b2``
-- MorphoEmbed ``21e456f``
-- MorphoFeature ``3b5853a``
-- MorphoObjects ``6d73065``
-- MorphoRelate ``a36958e``
-- MorphoCoverage ``3173588``
-- fiberfeatures ``11a4a5c``
-- morphobricks-preprocessing ``2051257``
+- CellPatcher ``814e6e7`` (7 December)
+- MorphoFeature ``c4b4073`` (7 December)
+- MorphoCoverage ``a3d95c8`` (7 December)
+- morphobricks-preprocessing ``2051257`` (7 December, unchanged since 6 December; two entries
+  the first scan gave it, ``contracts`` as a module and ``stain.check_options``, are in none of
+  its files and were removed)
+- MorphoEmbed ``21e456f``, MorphoObjects ``6d73065``, MorphoRelate ``a36958e``,
+  fiberfeatures ``11a4a5c`` (6 December)
 
 A name removed or moved, or a pinned signature changed, fails here. Such a change breaks a
 calling brick: it needs the owner's approval, a plan §12 entry and a **Breaking** CHANGELOG
@@ -80,8 +82,7 @@ SURFACE: dict[str, dict[str | None, tuple[str, ...]]] = {
         "unchecked_channels": (PP,),
     },
     f"{PACKAGE}.contracts": {
-        None: (PP,),
-        "ResolverVersionError": (MO, MR, PP),
+        "ResolverVersionError": (CP, MO, MR, PP),
         "refuse_resolver_version": (CP, ME, MF, MO, MR, FF, PP),
     },
     f"{PACKAGE}.csv_io": {"SCHEMA_VERSION": (PP,)},
@@ -169,10 +170,10 @@ SURFACE: dict[str, dict[str | None, tuple[str, ...]]] = {
         "request_parameters": (CP,),
     },
     f"{PACKAGE}.stain": {
-        None: (FF, PP),
+        None: (FF, MF, PP),
         "PRESETS": (FF, PP),
         "PRESETS_BY_MODALITY": (FF,),
-        "check_options": (FF, PP),
+        "check_options": (FF,),
         "to_scalar": (FF, PP),
     },
     f"{PACKAGE}.summaries": {
@@ -210,6 +211,38 @@ SIGNATURES = {
     f"{PACKAGE}.optical_density.check_white": "(white: 'object') -> 'np.ndarray'",
     f"{PACKAGE}.scalar_inputs.rgb_yxc": "(pixels: 'np.ndarray', axes: 'str') -> 'np.ndarray'",
 }
+
+
+# The methods CellPatcher calls on fitted parameters (patch_normalization.py at 814e6e7), and
+# the legacy apply: pinned with the keyword-only ``clip`` #133 added (L40), so a moved or renamed
+# argument fails here before it fails in a calling brick.
+METHOD_SIGNATURES = {
+    "NormalizationParameters.apply": (
+        "(self, pixels: 'np.ndarray', *, clip: 'tuple[float, float] | None' = None, "
+        "dtype: 'np.dtype | type' = <class 'numpy.float32'>) -> 'np.ndarray'"
+    ),
+    "Parameters.apply": (
+        "(self, pixels: 'np.ndarray', *, channel_axis: 'int | None' = None, "
+        "channels: 'Iterable[str] | None' = None, clip: 'tuple[float, float] | None' = None) "
+        "-> 'np.ndarray'"
+    ),
+    "Parameters.unapply": (
+        "(self, values: 'np.ndarray', *, channel_axis: 'int | None' = None, "
+        "channels: 'Iterable[str] | None' = None) -> 'np.ndarray'"
+    ),
+    "Parameters.select": "(self, channels: 'Iterable[str]') -> 'Parameters'",
+    "Parameters.from_columns": (
+        "(columns: 'Mapping[str, Any]', settings: 'NormalizationSettings') -> 'Parameters'"
+    ),
+    "Parameters.to_columns": "(self) -> 'dict[str, str]'",
+}
+
+
+@pytest.mark.parametrize("dotted", sorted(METHOD_SIGNATURES))
+def test_the_methods_bricks_call_keep_their_signatures(dotted):
+    owner, method = dotted.split(".")
+    function = getattr(getattr(importlib.import_module(PACKAGE), owner), method)
+    assert str(inspect.signature(function)) == METHOD_SIGNATURES[dotted]
 
 
 @pytest.mark.parametrize(("module_name", "name"), ENTRIES, ids=lambda value: str(value))

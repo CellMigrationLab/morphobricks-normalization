@@ -116,37 +116,63 @@ def _distance_up(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 def _first_keys(lo: float, hi: float, n: int) -> np.ndarray:
     """Return, for every bin ``b``, the ordered key of the first float64 in bin ``b`` or above.
 
-    A bisection over the ordered float64 keys, the smallest key whose bin is ``b`` or more
-    (``hi``'s key if none is). It starts from a bracket of :data:`_GUESS_STEPS` keys around the
-    ideal bin start, which holds the answer for ordinary ranges, so only a few halvings are
-    needed; a bin whose bracket does not hold it searches the whole range. Exact either way.
+    The smallest key whose bin is ``b`` or more (``hi``'s key if none is), found exactly: from
+    the key of the ideal bin start, steps of 1, 2, 4, ... keys outward find a key in bin ``b``
+    or above and one below it (most bin starts are within two keys of the ideal one), then
+    halving between them. Each round works only on the bins not yet found.
     """
     wanted = np.arange(n, dtype=np.int64)
-    low_key, high_key = _ordered_key(lo), _ordered_key(hi)
+    low_key, high_key = int(_ordered_key(lo)), int(_ordered_key(hi))
     with np.errstate(over="ignore", invalid="ignore"):
-        guess = lo + (hi * 0.5 - lo * 0.5) * (wanted * (2.0 / n))
-    guess = np.clip(np.nan_to_num(guess, nan=lo), lo, hi)
-    centre = _ordered_keys(guess)
-    left = np.clip(centre - _GUESS_STEPS, low_key, high_key)
-    right = np.clip(centre + _GUESS_STEPS, low_key, high_key)
-    # The answer is at or above ``left`` when ``left`` is lo's key or not yet in bin b, and at
-    # or below ``right`` when ``right`` is hi's key or already in bin b or above.
-    holds_left = (left == low_key) | (_bins_of_keys(left, lo, hi, n) < wanted)
-    holds_right = (right == high_key) | (_bins_of_keys(right, lo, hi, n) >= wanted)
-    left = np.where(holds_left, left, low_key)
-    right = np.where(holds_right, right, high_key)
-    active = np.flatnonzero(left < right)
+        guess = np.nan_to_num(lo + (hi * 0.5 - lo * 0.5) * (wanted * (2.0 / n)), nan=lo)
+    start = np.clip(_ordered_keys(np.clip(guess, lo, hi)), low_key, high_key)
+    reaches = _bins_of_keys(start, lo, hi, n) >= wanted
+    # Keys known below bin b (``below``; low_key - 1: none) and in bin b or above (``above``).
+    below = np.where(reaches, low_key - 1, start)
+    above = np.where(reaches, start, high_key)
+    _gallop(below, above, reaches, lo, hi, n)
+    # Keys span nearly all of int64 (+-0x7FEF...): no difference of two keys is formed.
+    active = np.flatnonzero(above > below + 1)
     while active.size:
-        a, b = left[active], right[active]
-        middle = (a >> 1) + (b >> 1) + (a & b & 1)  # floor mean, no overflow
-        reaches = _bins_of_keys(middle, lo, hi, n) >= wanted[active]
-        right[active] = np.where(reaches, middle, b)
-        left[active] = np.where(reaches, a, middle + 1)
-        active = active[left[active] < right[active]]
-    return left
+        a, b = below[active], above[active]
+        middle = (a >> 1) + (b >> 1) + (a & b & 1)  # floor mean, strictly between, no overflow
+        found = _bins_of_keys(middle, lo, hi, n) >= wanted[active]
+        above[active] = np.where(found, middle, b)
+        below[active] = np.where(found, a, middle)
+        active = active[above[active] > below[active] + 1]
+    return above
 
 
-_GUESS_STEPS = 64  # float64 steps on each side of the ideal bin start
+def _gallop(
+    below: np.ndarray, above: np.ndarray, reaches: np.ndarray, lo: float, hi: float, n: int
+) -> None:
+    """Step out from each bin's starting key until a key on the other side is found, in place.
+
+    Where the start reaches its bin, keys 1, 2, 4, ... below it are tried until one does not
+    (or lo's key is passed); elsewhere keys above it until one does (or hi's key is reached).
+    """
+    low_key, high_key = int(_ordered_key(lo)), int(_ordered_key(hi))
+    for down, active in ((True, np.flatnonzero(reaches)), (False, np.flatnonzero(~reaches))):
+        step = np.ones(active.size, dtype=np.int64)
+        while active.size:
+            # Half the room to the end, which cannot overflow: a step that large jumps to it.
+            if down:
+                half_room = (above[active] >> 1) - (low_key >> 1)
+                candidate = np.where(step >= half_room, low_key, above[active] - step)
+            else:
+                half_room = (high_key >> 1) - (below[active] >> 1)
+                candidate = np.where(step >= half_room, high_key, below[active] + step)
+            found = _bins_of_keys(candidate, lo, hi, n) >= active  # bin index == wanted
+            if down:
+                above[active] = np.where(found, candidate, above[active])
+                below[active] = np.where(found, below[active], candidate)
+                done = ~found | (candidate == low_key)
+            else:
+                below[active] = np.where(found, below[active], candidate)
+                above[active] = np.where(found, candidate, above[active])
+                done = found | (candidate == high_key)
+            step = np.minimum(step[~done] * 2, 2**62)
+            active = active[~done]
 
 
 def _bins_of_keys(keys: np.ndarray, lo: float, hi: float, n: int) -> np.ndarray:

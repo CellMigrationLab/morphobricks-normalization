@@ -278,6 +278,8 @@ why = "owner decision of 6 December 2026: 100 is too common to tell apart from t
 # The robust outlier rule of contract §7.2 is the median of absolute deviations of the values compared
 # with, and the SD (ddof=1) where that is 0 (the detector rule, checks._robust_sd); checks is its one
 # home. The rule mirrors MorphoCoverage's and should later move to one shared home named by the Spec.
+# Owner decisions of 6 December 2026 (#21, commit 5288cbc; #22, commit 0919522): "std with ddof" is
+# admitted here for the SD fallback, and MIN_REPEATS keeps scan_value = false.
 
 [primitives]
 extra = []

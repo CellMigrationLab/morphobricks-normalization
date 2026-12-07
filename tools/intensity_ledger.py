@@ -138,6 +138,13 @@ def designed() -> Iterator[tuple]:
         "",
         False,
     )
+    tiny = [5e-324, -5e-324, 5e-324, -5e-324, 5e-324, -5e-324, 1.0]
+    yield (
+        "repeat-distance-ratio-overflow",  # finite difference and deviation, ratio inf: flagged
+        {("c", f"r{k}"): [constant(v)] for k, v in enumerate(tiny)},
+        "",
+        False,
+    )
     medians = [-1.7e308, 1.7e308, 0.0, 0.0, 0.0, 0.0]
     yield "image-spread-overflow", {("c", "r0"): [constant(v) for v in medians]}, "", False
 

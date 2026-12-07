@@ -32,6 +32,11 @@ def test_identical_ledgers_differ_nowhere(tmp_path):
 
 def test_the_designed_experiments_cover_the_l39_edges():
     names = [case[0] for case in designed()]
-    for edge in ("exact-0.1-uneven-counts/16", "repeat-distance-overflow", "image-spread-overflow"):
+    for edge in (
+        "exact-0.1-uneven-counts/16",
+        "repeat-distance-overflow",
+        "repeat-distance-ratio-overflow",
+        "image-spread-overflow",
+    ):
         assert edge in names
     assert len(names) == len(set(names))

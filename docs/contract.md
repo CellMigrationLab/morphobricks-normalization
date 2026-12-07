@@ -1329,9 +1329,12 @@ December 2026). Where every value compared with is exactly the same, the robust 
 before the standard deviation is taken (L39): NumPy's standard deviation of 0.1 repeated 3, 6 or
 7 times is about 1.5e-17 (its mean rounds), a scale that would judge rounding. Then no scale is
 invented: the comparison is said not assessable (below), never skipped in silence and never
-fired. A robust deviation, or a distance from the median, past the float64 range (or NaN) is
-said not assessable too (overflow, L39), never judged as `inf` and never dropped. Where the MAD
-is above 0 and the values are finite the outlier check is bit for bit what it was. A
+fired. A robust deviation, or a difference from the median, past the float64 range (or NaN) is
+said not assessable too (overflow, L39), never dropped. A distance that is only the ratio of a
+finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
+and is flagged, as it always was. Where the MAD is above 0 and the values are finite, the
+outlier check is bit for bit what it was, except where a difference of two finite values
+itself passes float64 (which is said, not judged). A
 repeat's images whose medians are all exactly equal give the repeat that value exactly, not their
 rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).
 

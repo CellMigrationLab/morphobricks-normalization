@@ -308,8 +308,9 @@ def _repeat_shifts(
                 notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
                 continue
             with np.errstate(over="ignore"):
-                distances = np.abs(array - typical) / deviation
-            if not np.isfinite(distances).all():  # a distance past float64: said (L39)
+                gaps = np.abs(array - typical)
+                distances = gaps / deviation
+            if not np.isfinite(gaps).all():  # a difference past float64: said (L39)
                 notes.append(overflowing_repeats(condition, channel, list(values)))
                 continue
             stands_out = distances > settings.outlier_limit
@@ -490,9 +491,10 @@ def _beyond(
     if deviation == 0:
         return _ZERO_SPREAD
     with np.errstate(over="ignore", invalid="ignore"):
-        distance = abs(value - reference) / deviation
-    if not (math.isfinite(deviation) and math.isfinite(distance)):
-        return _OVERFLOW  # a scale or distance past float64 (L39): said, never silent
+        gap = abs(value - reference)
+        distance = gap / deviation
+    if not (math.isfinite(deviation) and math.isfinite(gap)):
+        return _OVERFLOW  # a scale or difference past float64 (L39): said, never silent
     return _Beyond(reference, deviation, distance, from_sd) if distance > limit else None
 
 

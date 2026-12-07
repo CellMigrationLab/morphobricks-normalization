@@ -333,6 +333,16 @@ def test_a_repeat_distance_past_float64_is_said_not_judged():
     assert note.code == "repeat_shift_not_assessable" and "(overflow)" in note.message
 
 
+def test_a_repeat_far_beyond_a_subnormal_deviation_is_flagged_not_unassessable():
+    # The difference and the deviation are finite and the deviation is above 0, but their ratio
+    # overflows to inf: the repeat is beyond the limit (as on main), not "not assessable".
+    tiny = 5e-324
+    values = [tiny, -tiny, tiny, -tiny, tiny, -tiny, 1.0]
+    issues = intensity_checks(repeats_of(values))
+    assert [i.code for i in issues] == ["repeat_intensity_shift"]
+    assert "inf robust deviations" in issues[0].message
+
+
 def test_an_image_deviation_past_float64_is_said_not_silent():
     # The others' MAD is 0 and their SD overflows to inf: up to L39 every distance became 0 and
     # nothing was said. Now each such image is named in a note.

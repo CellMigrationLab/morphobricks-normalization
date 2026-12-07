@@ -50,6 +50,7 @@ image without the channel is neither compared nor counted.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
@@ -65,6 +66,7 @@ from .check_texts import (
     few_repeats,
     number_text,
     ordinal,
+    overflowing_images,
     overflowing_repeats,
     zero_spread_images,
     zero_spread_repeats,
@@ -196,17 +198,19 @@ def _image_outliers(
                     continue
                 values = [value for _, value in present]
                 where = (condition, repeat, channel, name, len(values))
-                unassessed = []
+                unassessed: dict[str, list[str]] = {_ZERO_SPREAD: [], _OVERFLOW: []}
                 for (summary, value), comparison in zip(
                     present, _leave_one_out(values, settings.outlier_limit), strict=True
                 ):
-                    if comparison == _ZERO_SPREAD:
-                        unassessed.append(summary.source_relative_path)
+                    if isinstance(comparison, str):
+                        unassessed[comparison].append(summary.source_relative_path)
                     elif comparison is not None:
                         issue = _outlier(summary, value, comparison, where, settings)
                         found.append(((summary.source_relative_path, channel, order), issue))
-                if unassessed:
-                    notes.append(zero_spread_images(where, unassessed))
+                if unassessed[_ZERO_SPREAD]:
+                    notes.append(zero_spread_images(where, unassessed[_ZERO_SPREAD]))
+                if unassessed[_OVERFLOW]:
+                    notes.append(overflowing_images(where, unassessed[_OVERFLOW]))
     # Within a group, every finding of one image together, channel by channel.
     keys = {s.source_relative_path: i for i, s in enumerate(summaries)}
     found.sort(key=lambda item: (keys[item[0][0]], *item[0][1:]))
@@ -249,13 +253,17 @@ def _repeat_values(
 ) -> dict[str, tuple[float, int]]:
     """Return each repeat's mean of its image medians in ``channel`` and its image count.
 
-    Repeats without the channel are left out. A mean past the float64 range is inf, which
+    Repeats without the channel are left out. Equal medians give that median exactly: the
+    mean's rounding (``np.mean([0.1] * 3)`` is 0.10000000000000002) would make repeats of equal
+    images differ by their image counts (L39). A mean past the float64 range is inf, which
     :func:`_repeat_shifts` reports as not assessable, never judges.
     """
     values: dict[str, tuple[float, int]] = {}
     for repeat, members in repeats.items():
         medians = [v for s in members if (v := _value(s, "median", channel)) is not None]
-        if medians:
+        if medians and min(medians) == max(medians):  # exactly that value, unrounded (L39)
+            values[repeat] = (float(medians[0]), len(medians))
+        elif medians:
             with np.errstate(over="ignore"):
                 values[repeat] = (float(np.mean(medians)), len(medians))
     return values
@@ -299,7 +307,12 @@ def _repeat_shifts(
             if deviation == 0:
                 notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
                 continue
-            stands_out = np.abs(array - typical) > settings.outlier_limit * deviation
+            with np.errstate(over="ignore"):
+                distances = np.abs(array - typical) / deviation
+            if not np.isfinite(distances).all():  # a distance past float64: said (L39)
+                notes.append(overflowing_repeats(condition, channel, list(values)))
+                continue
+            stands_out = distances > settings.outlier_limit
             for (repeat, (value, n)), flagged in zip(values.items(), stands_out, strict=True):
                 if not flagged:
                     continue
@@ -429,17 +442,24 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     it should later move to one shared home named by MorphoBricks-Spec.
 
     A ratio to the SD would hide the value to flag (it inflates the SD), so the SD is used only
-    where the MAD is no scale at all. A result of 0 means every value is the same.
+    where the MAD is no scale at all. A result of 0 means every value is exactly the same: that
+    is checked before the SD (L39), where MorphoCoverage's rule takes the SD of the rounded mean.
     """
     values = np.asarray(values, dtype=np.float64)
     deviation = NORMAL_CONSISTENCY * float(np.median(np.abs(values - np.median(values))))
     if deviation > 0:
         return deviation, False
-    return (float(np.std(values, ddof=1)) if values.size > 1 else 0.0), True
+    if values.size < 2 or values.min() == values.max():
+        # Exactly equal values (L39): np.std of 0.1 repeated 3, 6 or 7 times is about 1.5e-17
+        # from its rounded mean, a scale that would judge rounding. Exactly 0 instead.
+        return 0.0, True
+    return float(np.std(values, ddof=1)), True
 
 
 # A comparison whose robust deviation is 0: every value compared with is the same (issue #22).
 _ZERO_SPREAD = "zero spread"
+# A comparison whose robust deviation or distance is past float64 (or NaN): not assessable (L39).
+_OVERFLOW = "overflow"
 
 
 class _Beyond(NamedTuple):
@@ -469,13 +489,20 @@ def _beyond(
     """:func:`_compare`'s result from the median and the robust deviation of the others."""
     if deviation == 0:
         return _ZERO_SPREAD
-    if not deviation > 0:
-        return None
-    distance = abs(value - reference) / deviation
+    with np.errstate(over="ignore", invalid="ignore"):
+        distance = abs(value - reference) / deviation
+    if not (math.isfinite(deviation) and math.isfinite(distance)):
+        return _OVERFLOW  # a scale or distance past float64 (L39): said, never silent
     return _Beyond(reference, deviation, distance, from_sd) if distance > limit else None
 
 
 def _leave_one_out(values: list[float], limit: float) -> list[_Beyond | str | None]:
+    """:func:`_compare` of every value with all the others; past float64 is said (L39)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        return _leave_one_out_sorted(values, limit)
+
+
+def _leave_one_out_sorted(values: list[float], limit: float) -> list[_Beyond | str | None]:
     """:func:`_compare` of every value with all the others, in O(N log N) (issue #24).
 
     Each value's reference and MAD are read from the sorted values (and the sorted

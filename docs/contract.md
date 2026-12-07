@@ -1304,9 +1304,15 @@ with the limits below (N51), stored by the calling brick with `to_dict()` and re
 `from_dict()`; None uses the defaults. A robust deviation is `MAD × 1.482602218505602` of the
 values compared with, around their median (`numpy.median`), and the standard deviation (`ddof=1`)
 of the same values where that MAD is 0 (the detector rule below; issue #22, owner decision of 6
-December 2026). Where the standard deviation is 0 too (every value compared with is the same),
-no scale is invented: the comparison is said not assessable (below), never skipped in silence
-and never fired. Where the MAD is above 0 the outlier check is bit for bit what it was.
+December 2026). Where every value compared with is exactly the same, the robust deviation is 0
+before the standard deviation is taken (L39): NumPy's standard deviation of 0.1 repeated 3, 6 or
+7 times is about 1.5e-17 (its mean rounds), a scale that would judge rounding. Then no scale is
+invented: the comparison is said not assessable (below), never skipped in silence and never
+fired. A robust deviation, or a distance from the median, past the float64 range (or NaN) is
+said not assessable too (overflow, L39), never judged as `inf` and never dropped. Where the MAD
+is above 0 and the values are finite the outlier check is bit for bit what it was. A
+repeat's images whose medians are all exactly equal give the repeat that value exactly, not their
+rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).
 
 | Code | Fires when | Setting, default |
 |---|---|---|
@@ -1321,8 +1327,8 @@ never left silent, so that no warning is not read as a check passed (owner decis
 
 | Code | Said when | Where |
 |---|---|---|
-| `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have the same value (MAD and SD 0, issue #22); `items` lists such images | One per condition, biological repeat, channel and statistic |
-| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has the same value (zero spread, issue #22); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
+| `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have exactly the same value (zero spread, issue #22, L39), or their spread or the image's distance from their median is past the float64 range (overflow, L39); `items` lists such images | One per condition, biological repeat, channel, statistic and reason |
+| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has exactly the same value (zero spread, issue #22, L39), or a repeat's value, their spread or a repeat's distance from their median is past the float64 range (overflow, L39); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
 The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of

@@ -304,6 +304,33 @@ def _whole_and_increasing(values: np.ndarray) -> bool:
     )
 
 
+def _float_weight(weight: float | Fraction) -> float:
+    """Return ``weight`` as the float64 the mean and spread use; ``inf`` past its range."""
+    try:
+        return float(weight)
+    except OverflowError:  # a Fraction or integer past float64's range (decision 40, L37)
+        return math.inf
+
+
+def _check_weights(weights: Sequence[float | Fraction]) -> None:
+    """Refuse a weight that is not positive, or whose float64 is 0 or not finite.
+
+    The mean and standard deviation weigh each part by the weight's float64, the order
+    statistics by the exact weight (#128): a positive Fraction whose float64 is 0 would count
+    in the percentiles but vanish from the mean, and one past float64's range has no mean at all
+    (owner decision 40, L37). Both are refused rather than rescaled.
+    """
+    for weight in weights:
+        value = _float_weight(weight)
+        if not weight > 0 or not (np.isfinite(value) and value > 0):
+            raise ValueError(
+                "Weights must be positive and finite, and each weight's float64 must be "
+                f"positive and finite too (the mean and spread use it); got {weight!r} among "
+                f"{len(weights)} weights. Rescale the weights so that each lies within float64's "
+                "range (above 0, at most about 1.8e308)."
+            )
+
+
 class WeightedHistogram(_HistogramStatistics):
     """Several pooled histograms added with a weight each (contract §4.3).
 
@@ -320,7 +347,9 @@ class WeightedHistogram(_HistogramStatistics):
         channel.
     weights
         One positive, finite weight per part: floats, or whole numbers and
-        :class:`fractions.Fraction` objects for exact order statistics.
+        :class:`fractions.Fraction` objects for exact order statistics. A weight
+        whose float64 is 0 or not finite, or weights whose weighted pixel count
+        passes float64's range, are refused (owner decision 40).
 
     Notes
     -----
@@ -341,8 +370,16 @@ class WeightedHistogram(_HistogramStatistics):
     def __init__(self, parts: Sequence[PooledHistogram], weights: Sequence[float | Fraction]):
         if len(parts) == 0 or len(parts) != len(weights):
             raise ValueError("Expected one weight for each of at least one pooled histogram.")
-        if not all(np.isfinite(float(w)) and w > 0 for w in weights):
-            raise ValueError(f"Weights must be positive and finite; got {list(weights)}.")
+        _check_weights(weights)
+        # Python floats overflow to inf without a NumPy warning; every weighted count is at
+        # most this sum, so a finite sum keeps the weights, tails and moments finite.
+        if not math.isfinite(
+            sum(p.pixel_count * float(w) for p, w in zip(parts, weights, strict=True))
+        ):
+            raise ValueError(
+                f"The weighted pixel count is past float64's range (weights {list(weights)}), so "
+                "the mean and spread cannot be computed. Rescale the weights to smaller values."
+            )
         self.n_planes = sum(part.n_planes for part in parts)
         self.n_excluded_planes = sum(part.n_excluded_planes for part in parts)
         self.pixel_count = sum(part.pixel_count for part in parts)

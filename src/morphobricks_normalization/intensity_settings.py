@@ -30,7 +30,7 @@ class IntensityCheckSettings:
     min_images
         Fewest images of a condition and biological repeat the outlier check
         needs; default 5 (**Provisional**, plan §13). The repeat check needs
-        ``MIN_REPEATS`` (4) biological repeats instead, whatever their images.
+        ``MIN_REPEATS_JUDGED`` (4) biological repeats instead, whatever their images.
 
     Raises
     ------

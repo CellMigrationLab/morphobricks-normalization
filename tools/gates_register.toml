@@ -173,7 +173,7 @@ edge_rules = "0.0 for a single value or identical values"
 name = "_repeat_shifts"
 home = "morphobricks_normalization.checks"
 what = "biological repeats (each the mean of its image medians) that stand out among all repeats of a condition: |x - median| > outlier_limit x _robust_sd (MorphoCoverage 3173588 stands_out)"
-edge_rules = "fewer than MIN_REPEATS repeats with the channel: not judged, one info note"
+edge_rules = "fewer than MIN_REPEATS_JUDGED repeats with the channel: not judged, one info note"
 
 [[math]]
 name = "_compare"
@@ -212,7 +212,7 @@ home = "morphobricks_normalization.normalization"
 value = 1.482602218505602
 
 [[constants]]
-name = "MIN_REPEATS"
+name = "MIN_REPEATS_JUDGED"
 home = "morphobricks_normalization.checks"
 value = 4
 scan_value = false
@@ -279,7 +279,7 @@ why = "owner decision of 6 December 2026: 100 is too common to tell apart from t
 # with, and the SD (ddof=1) where that is 0 (the detector rule, checks._robust_sd); checks is its one
 # home. The rule mirrors MorphoCoverage's and should later move to one shared home named by the Spec.
 # Owner decisions of 6 December 2026 (#21, commit 5288cbc; #22, commit 0919522): "std with ddof" is
-# admitted here for the SD fallback, and MIN_REPEATS keeps scan_value = false.
+# admitted here for the SD fallback, and MIN_REPEATS_JUDGED keeps scan_value = false.
 
 [primitives]
 extra = []

@@ -1233,7 +1233,7 @@ and never fired. Where the MAD is above 0 the outlier check is bit for bit what 
 | Code | Fires when | Setting, default |
 |---|---|---|
 | `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**; this check only) |
-| `repeat_intensity_shift` | In one condition and channel, a biological repeat's value, the mean of its images' `median` values (images without the channel left out), is more than `outlier_limit` robust deviations of all the repeats' values of the condition from their median (`|x - median| > outlier_limit × robust deviation`) | `outlier_limit` 3.0; needs at least `MIN_REPEATS` = 4 biological repeats with the channel in the condition, whatever their number of images (`min_images` does not apply) |
+| `repeat_intensity_shift` | In one condition and channel, a biological repeat's value, the mean of its images' `median` values (images without the channel left out), is more than `outlier_limit` robust deviations of all the repeats' values of the condition from their median (`|x - median| > outlier_limit × robust deviation`) | `outlier_limit` 3.0; needs at least `MIN_REPEATS_JUDGED` = 4 biological repeats with the channel in the condition, whatever their number of images (`min_images` does not apply) |
 | `saturated_image` | `saturated_fraction` above `saturation_limit` in a channel | `saturation_limit` 0.01 |
 | `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
 
@@ -1257,7 +1257,7 @@ Hampel identifier of `retrospective.inspection.stands_out` (spread `INFLUENCE_SP
 `outlier_limit`), and its robust deviation is `robust_sd(values, "detector")` of
 `_robust_sd.py`: `MAD × 1.482602218505602`, and the standard deviation (`ddof=1`) of the same
 values where the MAD is 0 (most values tied). Groups of fewer than `INFLUENCE_MIN_FIELDS` = 4
-are not judged (`MIN_REPEATS`). The rule lives in `checks._robust_sd` and should later move to
+are not judged (`MIN_REPEATS_JUDGED`). The rule lives in `checks._robust_sd` and should later move to
 one shared home named by MorphoBricks-Spec.
 
 Each finding is one `Issue` (N52): one per image or repeat, channel and compared value (an

@@ -23,7 +23,7 @@ is compared with the other images of its group, and a group with fewer than
 rules (commit 3173588; owner decision of 6 December 2026): the biological repeat
 is the unit of replication, its value the mean of its images' medians, and a
 repeat is judged among all the repeats of its condition (the Hampel identifier
-of ``retrospective.inspection.stands_out``), only with at least ``MIN_REPEATS``
+of ``retrospective.inspection.stands_out``), only with at least ``MIN_REPEATS_JUDGED``
 (4) repeats having the channel. Each finding is one
 :class:`~morphobricks_normalization.issues.Issue` naming the image or repeat,
 the channel by its canonical ID (also in ``Issue.channel``), the value and the
@@ -36,7 +36,7 @@ silent (owner decision of 6 December 2026):
     The other images of a group all have the same value (MAD and SD 0), so an
     image cannot be judged; no scale is invented (issue #22).
 ``repeat_shift_not_assessable``
-    Fewer than ``MIN_REPEATS`` biological repeats of a condition have the
+    Fewer than ``MIN_REPEATS_JUDGED`` biological repeats of a condition have the
     channel, or all have the same value, so no repeat is judged.
 ``saturation_not_assessable``
     An integer image's saturated fraction is unknown because the pixel type's
@@ -88,7 +88,7 @@ from .summaries import ImageSummary, IncompatibleSummariesError
 # Fewest biological repeats with a channel among which a shifted repeat is looked for: with fewer,
 # one of the two others sets the spread. MorphoCoverage's INFLUENCE_MIN_FIELDS (commit 3173588,
 # retrospective/inspection.py), mirrored here (owner decision of 6 December 2026).
-MIN_REPEATS = 4
+MIN_REPEATS_JUDGED = 4
 
 
 def intensity_checks(
@@ -272,7 +272,8 @@ def _repeat_shifts(
     reported when its value stands out from all the repeats' values of the condition, as
     MorphoCoverage's ``retrospective.inspection.stands_out`` judges it: more than
     ``outlier_limit`` times their robust SD (:func:`_robust_sd`) from their median. With fewer
-    than ``MIN_REPEATS`` repeats having the channel, no repeat is judged and one note says so.
+    than ``MIN_REPEATS_JUDGED`` repeats having the channel, no repeat is judged and one note says
+    so.
     """
     conditions: dict[str, dict[str, list[ImageSummary]]] = {}
     for summary in summaries:
@@ -285,8 +286,8 @@ def _repeat_shifts(
             values = _repeat_values(repeats, channel)
             if not values:
                 continue  # No image of the condition has finite pixels in it: unchecked_channels.
-            if len(values) < MIN_REPEATS:
-                notes.append(few_repeats(condition, channel, list(values), MIN_REPEATS))
+            if len(values) < MIN_REPEATS_JUDGED:
+                notes.append(few_repeats(condition, channel, list(values), MIN_REPEATS_JUDGED))
                 continue
             array = np.array([value for value, _ in values.values()])
             with np.errstate(over="ignore", invalid="ignore"):

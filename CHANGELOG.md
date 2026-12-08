@@ -89,15 +89,27 @@ value and what to do. Nothing is repaired silently.
   issue's example: median 2.0 → 1.0). Totals past 2**53 take an exact rational rank too. With
   equal pixel counts the ranks are `PooledHistogram`'s, as before.
 - **The percentile rank is exact decimal arithmetic everywhere (ChatGPT bt B2; owner sign-off
-  pending).** `max(1, ceil(q · N / 100))` is computed with integers, `q` the declared decimal
+  8 December 2026).** `max(1, ceil(q · N / 100))` is computed with integers, `q` the declared decimal
   (`repr` of the float), for `PooledHistogram`, `WeightedHistogram` (exact and float weights),
   the robust-range limits and per-plane order statistics. float64's `q / 100 * N` rounded past a
   whole number at some ties, and NumPy's `inverted_cdf` does too: `q = 7`, `N = 100` gave rank 8
-  (now 7); `q = 99.9`, `N` a multiple of 1000 gave rank `N − N/1000 + 1` (now `N − N/1000`;
-  on a 1000 × 1000 uint16 image the scale moves by at most one grey level, owner sign-off 8 December 2026).
-  A `q` is read as the shortest decimal of its float: `np.float32(99.9)` is 99.9000015258789, not 99.9. The default
+  (now 7); `q = 99.9` and `N` a multiple of 1000 can give rank `N − N/1000 + 1` (now
+  `N − N/1000`), though not at every multiple (at `N` = 33,000 float64 gives 32,967 too). A
+  one-rank change moves the percentile to the adjacent order statistic, so its value changes by
+  the difference between those two adjacent order statistics, which is not bounded in general
+  (ChatGPT bz B2): it can cross an intensity gap. On a 1000 × 1000 uint16 image of 10,000 pixels
+  at 0, 989,000 at 100 and 1,000 at 2000, percentile `(1, 99.9)` moves the high from 2000 (rank
+  999,001) to 100 (rank 999,000): the scale falls by 95% and a pixel of 100 normalizes to 1.0
+  instead of 0.05; were the lowest 10,000 pixels at 100 too, the scale becomes 0 and the fit is
+  refused (`tests/test_rank_effect_bound.py`). Observed, not guaranteed: on the owner's measured
+  real images (8 December 2026) only `high = 99.9` with `N` a multiple of 1000 changed, the
+  scale by at most 0.11% (one grey level on those 1000 × 1000 uint16 images) and the normalized
+  pixels by at most 0.0004; the owner's sign-off covers the rule and those observed changes.
+  A `q` is read as the shortest decimal of its float promoted to float64: `np.float32(99.9)` is
+  99.9000015258789, not 99.9. The default
   percentiles 1 and 99.8, the median and the robust range's 0.01 and 99.99 never hit such a tie
-  up to 2·10⁷ values; 99.9 of
+  up to 2·10⁷ values (a bounded scan; past it, e.g. `N = 2**53 + 1`, the median rank can
+  change); 99.9 of
   `DEFAULT_PERCENTILES` (pooled summaries) and user-chosen percentiles such as 7 can.
 - **Repeat intensity check (#134, #21, #22).** `repeat_intensity_shift` treats the biological
   repeat as the unit, as MorphoCoverage does: a repeat's value is the mean of its images'
@@ -122,7 +134,17 @@ value and what to do. Nothing is repaired silently.
   "overflow" note became a judged comparison). Equal huge values are "zero spread", not
   "overflow". A repeat whose distance from the median passes float64 is named alone in the
   "overflow" note; the other repeats are judged (one overflowing repeat used to hide a shifted
-  one).
+  one). ChatGPT bz B1 (owner sign-off 8 December 2026): where the robust deviation of values not all
+  equal is below the smallest normal float64 (2**-1022), and float64 holds it with fewer
+  significant bits or rounds it to 0, the comparison is judged exactly, in rational arithmetic
+  (exact median, MAD × 1.482602218505602, or the SD compared squared), never refused and never
+  "zero spread". Fifteen repeats at 0 and one at 5e-324 gave the false note "all have the value
+  0"; the last repeat is now flagged at its exact 4 SDs. A MAD of one 5e-324 step was rounded
+  by float64 to a distance of 10 instead of 6.74; a MAD that float64 rounds to 0 (`[-0.0, -0.0,
+  -5e-324, 1e-300]`) no longer falls back to the SD. A seeded fuzz against the exact rule finds no
+  difference in that range. Outside that range nothing changes. A repeat's mean of finite image
+  medians whose float64 sum overflows (1e308 and 1.1e308) is computed by power-of-two scaling and
+  judged, no longer an "overflow" note.
 - **Saturation that cannot be assessed is said (#112).** An integer image whose saturated
   fraction is blank, because the dtype maximum shares a bin or tail with lower values, gets one
   `saturation_not_assessable` note (new severity `"info"`, `issues.INFO`). The info notes come

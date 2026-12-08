@@ -37,6 +37,11 @@ def test_the_designed_experiments_cover_the_l39_edges():
         "repeat-distance-overflow",
         "repeat-distance-ratio-overflow",
         "image-spread-overflow",
+        "repeat-tiny-spread",  # ChatGPT bt B1
+        "image-tiny-spread",
+        "repeat-gap-overflow-beside-a-shift",
+        "equal-huge-repeats/4",
+        "image-among-equal-huge",
     ):
         assert edge in names
     assert len(names) == len(set(names))

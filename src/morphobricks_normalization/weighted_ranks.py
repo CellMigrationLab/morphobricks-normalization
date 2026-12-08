@@ -7,7 +7,9 @@ moves to the next value: a whole value on integer data. Here the weights are exa
 weight is written as ``k_i * scale`` with ``k_i`` whole numbers whose greatest common divisor is
 1 (for ``n_c`` pixel counts, ``k_c = L / n_c`` with ``L`` their least common multiple) and
 ``scale`` a fraction. Ranks are then integer sums: int64 when the total fits, Python integers
-beyond. The mean and standard deviation keep their float64 weights (their bits do not change).
+beyond, and the rank ``ceil(q · T / 100)`` is exact integer arithmetic with ``q`` the declared
+decimal (ChatGPT bt B2). The mean and standard deviation keep their float64 weights (their
+bits do not change).
 
 With all weights equal every ``k_i`` is 1, so the cumulative counts, and so every rank, are those
 of :class:`PooledHistogram` exactly.
@@ -23,6 +25,7 @@ from numbers import Rational
 import numpy as np
 
 from .integrity import INT64_MAX
+from .radix_selection import inverse_cdf_rank, percent_fraction
 
 
 def is_exact_weight(weight: object) -> bool:
@@ -104,18 +107,14 @@ def whole_frequencies(
 
 
 def rank_index(cumulative: np.ndarray, total: int, q: float) -> int:
-    """Return the first entry whose integer cumulative weight reaches ``ceil(q / 100 * total)``.
+    """Return the first entry whose integer cumulative weight reaches ``ceil(q · total / 100)``.
 
-    The rank is :class:`PooledHistogram`'s, ``max(1, ceil(q / 100 * total))`` in float64, for
-    every total float64 holds exactly (up to 2**53), so unit weights give its numbers exactly; a
-    larger total takes the exact product of ``q / 100`` (as a float64) and the total, since a
-    rounded total could move the rank past an exact tie.
+    The rank is :func:`~morphobricks_normalization.radix_selection.inverse_cdf_rank`, exact
+    integer arithmetic with ``q`` the declared decimal, at every total (ChatGPT bt B2): the
+    float64 ``q / 100 * total`` of earlier versions gave rank 8 for ``q = 7`` and a total of 100.
+    It is :class:`PooledHistogram`'s rank, so unit weights give its numbers exactly.
     """
-    if total <= 2**53:  # float64 holds the total exactly: PooledHistogram's rank, bit for bit
-        rank = max(1, int(np.ceil(q / 100 * total)))
-    else:
-        rank = max(1, math.ceil(Fraction(q / 100) * total))
-    return min(_search(cumulative, rank, side="left"), len(cumulative) - 1)
+    return min(_search(cumulative, inverse_cdf_rank(q, total), side="left"), len(cumulative) - 1)
 
 
 def linear_from_ranks(
@@ -127,7 +126,8 @@ def linear_from_ranks(
     ``W = total * scale`` takes the place of the pixel count (contract §3.3, N49). When ``W`` is
     a whole number float64 holds exactly, ``h = (W - 1) * (q / 100)`` is computed as NumPy and
     :class:`PooledHistogram` compute it, so unit weights give their numbers bit for bit; any
-    other ``W`` takes the exact ``h`` and rounds ``gamma = h - floor(h)`` once.
+    other ``W`` takes the exact ``h``, with ``q`` the declared decimal (ChatGPT bt B2), and
+    rounds ``gamma = h - floor(h)`` once.
     """
     weight = total * scale
     if weight.denominator == 1 and weight <= 2**53:
@@ -137,7 +137,7 @@ def linear_from_ranks(
         k = math.floor(h)
         gamma = h - k
     else:
-        exact = (weight - 1) * Fraction(q / 100)
+        exact = (weight - 1) * percent_fraction(q) / 100
         if exact >= weight - 1:
             return float(values[-1]), float(values[-1]), 0.0
         k = math.floor(exact)

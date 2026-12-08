@@ -60,14 +60,15 @@ from .check_texts import (
     OUTLIER_ACTION,
     SATURATED_ACTION,
     SATURATION_UNKNOWN_ACTION,
-    SHIFT_ACTION,
     SPREAD_ACTION,
     UNASSESSED_ACTION,
     few_repeats,
     number_text,
     ordinal,
     overflowing_images,
+    overflowing_repeat_gaps,
     overflowing_repeats,
+    repeat_shift,
     zero_spread_images,
     zero_spread_repeats,
 )
@@ -78,13 +79,14 @@ from .issues import (
     IMAGE_INTENSITY_OUTLIER,
     INFO,
     NO_INTENSITY_SPREAD,
-    REPEAT_INTENSITY_SHIFT,
     SATURATED_IMAGE,
     SATURATION_NOT_ASSESSABLE,
     WARNING,
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
+from .stable_spread import median as _median
+from .stable_spread import medians_without as _medians_without
 from .summaries import ImageSummary, IncompatibleSummariesError
 
 # Fewest biological repeats with a channel among which a shifted repeat is looked for: with fewer,
@@ -303,43 +305,28 @@ def _repeat_shifts(
             if not (np.isfinite(array).all() and np.isfinite(deviation)):
                 notes.append(overflowing_repeats(condition, channel, list(values)))
                 continue
-            typical = float(np.median(array))
-            if deviation == 0:
+            if deviation == 0:  # every value exactly the same (:func:`_robust_sd`)
                 notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
                 continue
+            typical = _median(array)
             with np.errstate(over="ignore"):
                 gaps = np.abs(array - typical)
                 distances = gaps / deviation
-            if not np.isfinite(gaps).all():  # a difference past float64: said (L39)
-                notes.append(overflowing_repeats(condition, channel, list(values)))
-                continue
-            stands_out = distances > settings.outlier_limit
+            # A difference past float64 makes only that repeat not assessable; the others are
+            # judged (ChatGPT bt B1). An overflowing ratio of a finite gap is still flagged.
+            unassessable = [r for r, gap in zip(values, gaps, strict=True) if not np.isfinite(gap)]
+            if unassessable:
+                notes.append(
+                    overflowing_repeat_gaps(
+                        condition, channel, unassessable, len(values), number_text(typical)
+                    )
+                )
+            stands_out = np.isfinite(gaps) & (distances > settings.outlier_limit)
             for (repeat, (value, n)), flagged in zip(values.items(), stands_out, strict=True):
                 if not flagged:
                     continue
-                scale = (
-                    ", the standard deviation of the repeats' values, since their median absolute "
-                    "deviation is 0"
-                    if from_sd
-                    else ""
-                )
-                message = (
-                    f"Biological repeat '{repeat}' of condition '{condition}', channel {channel}: "
-                    f"the mean of its {n} image medians, {number_text(value)}, is "
-                    f"{abs(value - typical) / deviation:.3g} robust deviations from "
-                    f"{number_text(typical)}, the median of the {len(values)} biological "
-                    "repeats of "
-                    f"'{condition}' with this channel, each the mean of its image medians (robust "
-                    f"deviation {number_text(deviation)}{scale}; limit {settings.outlier_limit:g})."
-                )
-                issue = Issue(
-                    WARNING,
-                    REPEAT_INTENSITY_SHIFT,
-                    message,
-                    items=(f"{condition}/{repeat}",),
-                    action=SHIFT_ACTION,
-                    channel=channel,
-                )
+                where = (condition, channel, len(values), settings.outlier_limit)
+                issue = repeat_shift(where, repeat, value, n, typical, deviation, from_sd)
                 issues.append(((order, list(repeats).index(repeat), channel), issue))
     # Condition by condition, repeat by repeat, then channel by channel.
     issues.sort(key=lambda item: item[0])
@@ -444,17 +431,47 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
 
     A ratio to the SD would hide the value to flag (it inflates the SD), so the SD is used only
     where the MAD is no scale at all. A result of 0 means every value is exactly the same: that
-    is checked before the SD (L39), where MorphoCoverage's rule takes the SD of the rounded mean.
+    is tested first, before any median or spread arithmetic (L39, ChatGPT bt B1), where
+    MorphoCoverage's rule takes the SD of the rounded mean. The median and MAD of finite values
+    are recomputed on the values divided by 4 (exact) where float64 would overflow
+    (:func:`_median`), and the SD is computed on the values scaled by a power of two
+    (:func:`_sample_sd`), so a tiny or huge finite spread is never 0 or infinite by rounding.
     """
     values = np.asarray(values, dtype=np.float64)
-    deviation = NORMAL_CONSISTENCY * float(np.median(np.abs(values - np.median(values))))
-    if deviation > 0:
-        return deviation, False
     if values.size < 2 or values.min() == values.max():
         # Exactly equal values (L39): np.std of 0.1 repeated 3, 6 or 7 times is about 1.5e-17
         # from its rounded mean, a scale that would judge rounding. Exactly 0 instead.
         return 0.0, True
-    return float(np.std(values, ddof=1)), True
+    centre = _median(values)
+    with np.errstate(over="ignore", invalid="ignore"):
+        mad = float(np.median(np.abs(values - centre)))
+        if not math.isfinite(mad) and math.isfinite(centre) and np.isfinite(values).all():
+            # Differences past float64 (ChatGPT bt B1): a quarter of each, exactly, then back.
+            quarter = float(np.median(np.abs(values * 0.25 - centre * 0.25)))
+            mad = float(np.float64(quarter) * 4)
+    deviation = NORMAL_CONSISTENCY * mad
+    if deviation > 0:
+        return deviation, False
+    return _sample_sd(values), True
+
+
+def _sample_sd(values: np.ndarray) -> float:
+    """Return the sample SD (``ddof=1``) of values not all equal, without underflow or overflow.
+
+    The values are scaled by the power of two that brings the largest magnitude into
+    ``[0.5, 1)`` (exact), ``np.std`` is taken and scaled back: ``np.std`` of
+    ``[0] * 15 + [1e-200]`` squares its deviations to 0, while the SD is 2.5e-201. Where
+    ``np.std`` neither underflows nor overflows the result is its bits exactly (scaling by a
+    power of two commutes with every step). Not all finite: ``np.std`` as it is (not a number).
+    An SD past float64 is inf.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):
+        if not np.isfinite(values).all():
+            return float(np.std(values, ddof=1))
+        exponent = math.frexp(float(np.max(np.abs(values))))[1]
+        scaled = np.ldexp(values, -exponent)
+        return float(np.ldexp(np.std(scaled, ddof=1), exponent))
 
 
 # A comparison whose robust deviation is 0: every value compared with is the same (issue #22).
@@ -481,7 +498,7 @@ def _compare(value: float, others: list[float], limit: float) -> _Beyond | str |
     when ``value`` is within the limit, or the deviation is not a number.
     """
     values = np.asarray(others, dtype=np.float64)
-    return _beyond(value, float(np.median(values)), *_robust_sd(values), limit)
+    return _beyond(value, _median(values), *_robust_sd(values), limit)
 
 
 def _beyond(
@@ -525,6 +542,12 @@ def _leave_one_out_sorted(values: list[float], limit: float) -> list[_Beyond | s
     for centre in np.unique(reference):
         members = np.flatnonzero(reference == centre)
         absolute_deviation[members] = _medians_without(np.abs(array - centre), members)
+    if not (np.isfinite(reference).all() and np.isfinite(absolute_deviation).all()):
+        # A median or deviation past float64 (ChatGPT bt B1): the direct route's stable median.
+        return [
+            _compare(value, values[:index] + values[index + 1 :], limit)
+            for index, value in enumerate(values)
+        ]
     found = []
     for i, value in enumerate(values):
         deviation, from_sd = NORMAL_CONSISTENCY * float(absolute_deviation[i]), False
@@ -532,21 +555,6 @@ def _leave_one_out_sorted(values: list[float], limit: float) -> list[_Beyond | s
             deviation, from_sd = _robust_sd(np.delete(array, i))
         found.append(_beyond(value, float(reference[i]), deviation, from_sd, limit))
     return found
-
-
-def _medians_without(values: np.ndarray, left_out: np.ndarray) -> np.ndarray:
-    """``np.median`` of ``values`` without ``values[i]``, for every index ``i`` of ``left_out``."""
-    order = np.argsort(values, kind="stable")
-    rank = np.empty(values.size, dtype=np.intp)
-    rank[order] = np.arange(values.size)
-    ordered, removed = values[order], rank[left_out]
-
-    def element(j: int) -> np.ndarray:
-        # Element j of the sorted values once the removed one is taken out.
-        return ordered[j + (j >= removed)]
-
-    half, odd = divmod(values.size - 1, 2)
-    return element(half) if odd else (element(half - 1) + element(half)) / 2
 
 
 def _channel_ids(summaries: list[ImageSummary]) -> list[str]:

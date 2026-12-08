@@ -255,10 +255,12 @@ def test_repeats_with_one_value_are_said_not_assessable():
 
 def test_repeat_values_past_the_float64_range_are_said_not_assessable():
     """Review of #134: the mean of image medians near the float64 maximum overflowed to inf,
-    the deviation became NaN and the repeat check said nothing at all."""
+    the deviation became NaN and the repeat check said nothing at all. Two different images
+    per repeat, so the mean is taken (equal medians are that median exactly, L39)."""
     big = np.finfo(np.float64).max
     design = {
-        ("c", f"r{k}"): [np.full((8, 8), big * (0.9 if k < 4 else 0.1))] * 2 for k in range(5)
+        ("c", f"r{k}"): [np.full((8, 8), big * f) for f in ((0.9, 0.95) if k < 4 else (0.1, 0.1))]
+        for k in range(5)
     }
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
@@ -325,12 +327,101 @@ def test_an_image_among_exactly_equal_others_is_not_judged_by_rounding():
 
 
 def test_a_repeat_distance_past_float64_is_said_not_judged():
-    # The robust deviation is finite, but 1.7e308 - (-1e308) is not: the distance is inf.
+    # The robust deviation is finite, but 1.7e308 - (-1e308) is not: that one distance is inf.
+    # Only that repeat is not assessable (ChatGPT bt B1); the others are judged.
     values = [-1e308, -1.0000001e308, -1.0000002e308, -0.9999999e308, 1.7e308]
     issues = intensity_checks(repeats_of(values))
     assert warnings_of(issues) == []
     (note,) = issues
     assert note.code == "repeat_shift_not_assessable" and "(overflow)" in note.message
+    assert note.items == ("c/r04",)
+    assert "whether 1 of its 5 biological repeats is shifted" in note.message
+
+
+# ChatGPT bt B1: stable spread arithmetic; equality first; only unrepresentable gaps unassessed.
+
+
+def test_a_tiny_nonzero_repeat_spread_is_measured_not_zero():
+    # MAD 0; the SD of fifteen 0 and one 1e-200 is 2.5e-201, but np.std squares 1e-200 to 0: the
+    # note said every repeat had the value 0 and the repeat 4 SDs away was missed.
+    issues = intensity_checks(repeats_of([0.0] * 15 + [1e-200]))
+    assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r15",))]
+    assert "is 4 robust deviations from 0" in issues[0].message
+    assert "robust deviation 2.5e-201, the standard deviation" in issues[0].message
+
+
+def test_an_image_among_tiny_nonconstant_others_is_judged():
+    medians = [0.0] * 15 + [1e-200, 1e-199]
+    summaries = [
+        replace(direct_summary(f"img{i:02d}.tif", 1), median=(m,), p_high=(5.0,))
+        for i, m in enumerate(medians)
+    ]
+    issues = intensity_checks(summaries)
+    assert [(i.code, i.items) for i in warnings_of(issues)] == [
+        ("image_intensity_outlier", ("img16.tif",))
+    ]
+    assert "is 40 robust deviations from 0" in issues[0].message
+    assert not [
+        i
+        for i in issues
+        if i.code == "image_outlier_not_assessable" and "in their median intensity" in i.message
+    ]
+
+
+def test_one_overflowing_repeat_gap_does_not_hide_another_shifted_repeat():
+    # The penultimate repeat is about 33.4 robust deviations from the median, its gap and the
+    # scale finite; the last repeat's gap overflows. The whole group was skipped before.
+    values = [
+        -1e308, -1.0000001e308, -1.0000002e308, -0.9999999e308, -0.9999998e308, -0.99999e308,
+        1.7e308,
+    ]  # fmt: skip
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        issues = intensity_checks(repeats_of(values))
+    assert [(i.code, i.items) for i in issues] == [
+        ("repeat_intensity_shift", ("c/r05",)),
+        ("repeat_shift_not_assessable", ("c/r06",)),
+    ]
+    assert "is 33.4 robust deviations" in issues[0].message
+    assert (
+        "(overflow)" in issues[1].message and "The other repeats are judged." in issues[1].message
+    )
+
+
+@pytest.mark.parametrize("n", [4, 6])
+def test_exactly_equal_huge_repeat_values_are_zero_spread_not_overflow(n):
+    # np.median of an even number of 1e308 is inf: equality is tested before any median.
+    issues = intensity_checks(repeats_of([1e308] * n))
+    (note,) = issues
+    assert "(zero spread)" in note.message and "all have the value 1e+308" in note.message
+
+
+def test_an_image_among_exactly_equal_huge_others_is_zero_spread():
+    medians = [1e308] * 4 + [1.0]
+    summaries = [
+        replace(direct_summary(f"img{i}.tif", 1), median=(m,), p_high=(5.0,))
+        for i, m in enumerate(medians)
+    ]
+    notes = [
+        i
+        for i in intensity_checks(summaries)
+        if i.code == "image_outlier_not_assessable" and "in their median intensity" in i.message
+    ]
+    assert [n.items for n in notes] == [("img4.tif",)] and "(zero spread)" in notes[0].message
+
+
+def test_sample_sd_is_numpy_bit_for_bit_on_ordinary_values():
+    from morphobricks_normalization.checks import _sample_sd
+    from morphobricks_normalization.stable_spread import median as _median
+
+    rng = np.random.default_rng(20261208)
+    for _ in range(2000):
+        size = int(rng.integers(2, 40))
+        values = rng.normal(float(rng.uniform(-1e4, 1e4)), float(rng.uniform(1e-3, 1e3)), size)
+        if rng.random() < 0.3:
+            values = np.round(values)
+        assert _sample_sd(values) == float(np.std(values, ddof=1))
+        assert _median(values) == float(np.median(values))
 
 
 def test_a_repeat_far_beyond_a_subnormal_deviation_is_flagged_not_unassessable():
@@ -343,9 +434,9 @@ def test_a_repeat_far_beyond_a_subnormal_deviation_is_flagged_not_unassessable()
     assert "inf robust deviations" in issues[0].message
 
 
-def test_an_image_deviation_past_float64_is_said_not_silent():
-    # The others' MAD is 0 and their SD overflows to inf: up to L39 every distance became 0 and
-    # nothing was said. Now each such image is named in a note.
+def test_an_image_spread_near_float64_is_measured_and_only_overflowing_gaps_said():
+    # ChatGPT bt B1: the others' MAD is 0 and their SD, scaled by a power of two, is finite
+    # (about 1.2e308): no "overflow" note for a spread float64 holds; nothing is beyond the limit.
     medians = [-1.7e308, 1.7e308, 0.0, 0.0, 0.0, 0.0]
     summaries = [
         replace(direct_summary(f"img{i}.tif", 1), median=(m,), p_high=(5.0,))
@@ -354,7 +445,16 @@ def test_an_image_deviation_past_float64_is_said_not_silent():
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # no RuntimeWarning from NumPy either
         issues = intensity_checks(summaries)
-    notes = [i for i in issues if i.code == "image_outlier_not_assessable"]
-    assert any("(overflow)" in n.message for n in notes)
-    named = {item for n in notes if "(overflow)" in n.message for item in n.items}
-    assert named >= {"img2.tif", "img3.tif", "img4.tif", "img5.tif"}
+    assert warnings_of(issues) == []
+    assert not [i for i in issues if "(overflow)" in i.message]
+    # A gap past float64 is said for that image only.
+    medians = [-1.7e308, -1.69e308, -1.68e308, -1.67e308, -1.66e308, 1.7e308]
+    summaries = [
+        replace(direct_summary(f"img{i}.tif", 1), median=(m,), p_high=(5.0,))
+        for i, m in enumerate(medians)
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        issues = intensity_checks(summaries)
+    overflow = [i for i in issues if "(overflow)" in i.message]
+    assert [i.items for i in overflow] == [("img5.tif",)]

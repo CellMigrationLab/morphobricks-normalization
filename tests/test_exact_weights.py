@@ -41,7 +41,8 @@ def exact_values(parts_pixels):
 
 
 def exact_percentile(keys, weights, q):
-    target = Fraction(q / 100) * sum(weights.values())
+    # q is the declared decimal (ChatGPT bt B2): Fraction(repr(q)), not binary64's q / 100.
+    target = Fraction(repr(float(q))) / 100 * sum(weights.values())
     cumulative = 0
     for key in keys:
         cumulative += weights[key]
@@ -198,8 +199,7 @@ def test_two_equal_condition_masses_tie_exactly_at_the_median(n_a, n_b):
     assert weighted.percentile(50) == weighted.median == 0.0
     above = float(np.nextafter(50.0, 100.0))
     assert math.ceil(Fraction(above / 100) * total) > total // 2
-    if total > 2**53:  # past float64's exact integers the rank is the exact product
-        assert weighted.percentile(above) == 1.0
+    assert weighted.percentile(above) == 1.0  # the exact rank at every total (ChatGPT bt B2)
     assert weighted.percentile(float(np.nextafter(50.0, 0.0))) == 0.0
 
 
@@ -240,3 +240,59 @@ def test_the_smallest_and_largest_float_weights_are_still_accepted():
     assert tiny.mean == 1.0
     large = WeightedHistogram([_counted(0, 4), _counted(1, 4)], [Fraction(1e300), 1])
     assert large.median == 0.0
+
+
+# ChatGPT bt B2: the rank is ceil(q · T / 100) in exact integer arithmetic, q the declared decimal.
+
+
+def test_a_decimal_tie_of_unequal_condition_weights_keeps_its_rank():
+    # Pixel counts 25 and 50 give whole weights 2 and 1, total T = 100. Seven pixels of the second
+    # condition at the lowest value make its cumulative weight exactly 7 = 7 % of T. binary64's
+    # (7 / 100) * 100 is 7.000000000000001, so the rank was 8 and the 7th percentile skipped it.
+    first = np.full(25, 5, np.uint8)
+    second = np.concatenate([np.zeros(7, np.uint8), np.full(43, 9, np.uint8)])
+    parts = [PooledHistogram([compute_plane_histogram(x)]) for x in (first, second)]
+    weights = [Fraction(50, 25), Fraction(50, 50)]
+    assert whole_weights(weights)[0] == [2, 1]
+    weighted = WeightedHistogram(parts, weights)
+    assert weighted.percentile(7) == 0.0
+    assert weighted.percentile(float(np.nextafter(7.0, 100.0))) == 5.0
+    keys, exact = exact_values([first, second])
+    assert exact_percentile(keys, exact, 7) == 0
+
+
+@pytest.mark.parametrize(
+    "q, total, rank",
+    [(7, 100, 7), (99.9, 1000, 999), (0, 10, 1), (100, 10, 10), (0.1, 10, 1), (50, 1, 1)],
+)
+def test_inverse_cdf_rank_is_the_exact_decimal_rank(q, total, rank):
+    from morphobricks_normalization.radix_selection import inverse_cdf_rank
+
+    assert inverse_cdf_rank(q, total) == rank
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_decimal_ties_on_both_sides_of_2_53_take_the_exact_rank(side):
+    from morphobricks_normalization.weighted_ranks import rank_index
+
+    total = 2**53 - 2**53 % 1000 + (1000 if side > 0 else 0)  # multiples of 1000 around 2**53
+    for q in (7, 99.9, 0.1, 50):
+        exact = Fraction(repr(float(q))) * total / 100
+        assert exact.denominator == 1
+        cumulative = np.array([int(exact) - 1, int(exact), total], dtype=object)
+        assert rank_index(cumulative, total, q) == 1  # the entry that reaches the tie exactly
+    assert rank_index(np.array([1, total], dtype=object), total, 0) == 0
+    assert rank_index(np.array([total - 1, total], dtype=object), total, 100) == 1
+
+
+def test_equal_weights_and_pixels_pooling_agree_at_a_decimal_tie():
+    # PooledHistogram takes the same exact rank, so equal weights still give its numbers; NumPy's
+    # inverted_cdf takes binary64's rank 8 here (a documented departure, owner sign-off).
+    pixels = np.arange(1, 101, dtype=np.uint8)
+    pooled = PooledHistogram([compute_plane_histogram(pixels)])
+    halves = [PooledHistogram([compute_plane_histogram(x)]) for x in (pixels[::2], pixels[1::2])]
+    assert pooled.percentile(7) == 7.0
+    assert np.percentile(pixels, 7, method="inverted_cdf") == 8
+    assert WeightedHistogram(halves, [Fraction(1), Fraction(1)]).percentile(7) == 7.0
+    assert WeightedHistogram(halves, [1.0, 1.0]).percentile(7) == 7.0  # float weights too
+    assert pooled.percentile(99.9) == 100.0  # 99.9 % of 100 is 99.9: rank 100

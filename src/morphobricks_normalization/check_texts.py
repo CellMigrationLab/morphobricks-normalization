@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from .issues import IMAGE_OUTLIER_NOT_ASSESSABLE, INFO, REPEAT_SHIFT_NOT_ASSESSABLE, Issue
+from .issues import (
+    IMAGE_OUTLIER_NOT_ASSESSABLE,
+    INFO,
+    REPEAT_INTENSITY_SHIFT,
+    REPEAT_SHIFT_NOT_ASSESSABLE,
+    WARNING,
+    Issue,
+)
 
 OUTLIER_ACTION = (
     "Look at the image: an image far from the others of its biological repeat may be out of "
@@ -102,8 +109,67 @@ def overflowing_repeats(condition: str, channel: str, repeats: list[str]) -> Iss
         REPEAT_SHIFT_NOT_ASSESSABLE,
         f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
         f"cannot be assessed (overflow): for the {len(repeats)} biological repeats with this "
-        "channel, the mean of a repeat's image medians, the spread of those means or a repeat's "
-        "distance from their median exceeds the largest float64, so no deviation can be measured.",
+        "channel, the mean of a repeat's image medians or the spread of those means exceeds the "
+        "largest float64, so no deviation can be measured.",
+        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
+        action=ZEROSPREAD_ACTION,
+        channel=channel,
+    )
+
+
+def repeat_shift(
+    where: tuple[str, str, int, float],
+    repeat: str,
+    value: float,
+    n: int,
+    typical: float,
+    deviation: float,
+    from_sd: bool,
+) -> Issue:
+    """Return the ``repeat_intensity_shift`` warning of one repeat.
+
+    ``where`` is the condition, channel, number of repeats and limit; ``n`` the repeat's image
+    count; ``typical`` the median of the repeats' values.
+    """
+    condition, channel, count, limit = where
+    scale = (
+        ", the standard deviation of the repeats' values, since their median absolute deviation "
+        "is 0"
+        if from_sd
+        else ""
+    )
+    return Issue(
+        WARNING,
+        REPEAT_INTENSITY_SHIFT,
+        f"Biological repeat '{repeat}' of condition '{condition}', channel {channel}: the mean of "
+        f"its {n} image medians, {number_text(value)}, is "
+        f"{abs(value - typical) / deviation:.3g} robust deviations from {number_text(typical)}, "
+        f"the median of the {count} biological repeats of '{condition}' with this channel, each "
+        f"the mean of its image medians (robust deviation {number_text(deviation)}{scale}; limit "
+        f"{limit:g}).",
+        items=(f"{condition}/{repeat}",),
+        action=SHIFT_ACTION,
+        channel=channel,
+    )
+
+
+def overflowing_repeat_gaps(
+    condition: str, channel: str, repeats: list[str], n: int, typical: str
+) -> Issue:
+    """Return the note naming the repeats whose distance from the median is past float64.
+
+    Only these repeats are not assessable; the other repeats of the condition are judged
+    (ChatGPT bt B1).
+    """
+    k = len(repeats)
+    return Issue(
+        INFO,
+        REPEAT_SHIFT_NOT_ASSESSABLE,
+        f"Condition '{condition}', channel {channel}: whether {k} of its {n} biological repeats "
+        f"{'is' if k == 1 else 'are'} shifted cannot be assessed (overflow): the distance of "
+        f"{'its value' if k == 1 else 'their values'} (the mean of the image medians) from "
+        f"{typical}, the median of the repeats' values, exceeds the largest float64, so it "
+        "cannot be measured in robust deviations. The other repeats are judged.",
         items=tuple(f"{condition}/{repeat}" for repeat in repeats),
         action=ZEROSPREAD_ACTION,
         channel=channel,

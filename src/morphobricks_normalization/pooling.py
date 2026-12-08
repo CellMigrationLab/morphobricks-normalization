@@ -41,6 +41,7 @@ import numpy as np
 
 from .histogram import PlaneHistogram
 from .integrity import INT64_MAX
+from .radix_selection import inverse_cdf_rank, percent_fraction
 from .records import PlaneRecord
 from .sums import weighted_sum
 from .weighted_ranks import (
@@ -245,7 +246,7 @@ class PooledHistogram(_HistogramStatistics):
 
     @staticmethod
     def _index(cumulative: np.ndarray, total: float, q: float) -> int:
-        """Return the entry of the integer rank ``ceil(q / 100 * total)`` (at least 1)."""
+        """Return the entry of the exact integer rank ``max(1, ceil(q · total / 100))`` (bt B2)."""
         return _inverse_cdf_index(cumulative, total, q)
 
     def _mad_total(self, cumulative: np.ndarray) -> float:
@@ -532,8 +533,8 @@ def _check_percent(q: float) -> None:
 
 
 def _inverse_cdf_index(cumulative: np.ndarray, total: int, q: float) -> int:
-    rank = max(1, int(np.ceil(q / 100 * total)))
-    return int(np.searchsorted(cumulative, rank, side="left"))
+    # The exact integer rank (§1.2.3; ChatGPT bt B2), shared with radix selection.
+    return int(np.searchsorted(cumulative, inverse_cdf_rank(q, int(total)), side="left"))
 
 
 def _lerp(below: float, above: float, gamma: float) -> float:
@@ -573,8 +574,11 @@ def _linear_percentile(values: np.ndarray, cumulative: np.ndarray, total: float,
 
 
 def _weighted_index(cumulative: np.ndarray, total: float, q: float) -> int:
-    # With whole-number weights, "cumulative >= q/100 * total" picks the same
-    # entry as the integer rank of _inverse_cdf_index, so unit weights give
-    # PooledHistogram's numbers exactly.
-    index = int(np.searchsorted(cumulative, q / 100 * total, side="left"))
+    # The first entry whose float64 cumulative weight reaches q/100 of the float64 total, compared
+    # exactly (ChatGPT bt B2): with whole-number weights this is the integer rank of
+    # _inverse_cdf_index, so unit weights give PooledHistogram's numbers exactly.
+    target = percent_fraction(q) / 100 * Fraction(float(total))
+    key = float(target)
+    side = "right" if Fraction(key) < target else "left"
+    index = int(np.searchsorted(cumulative, key, side=side))
     return min(index, len(cumulative) - 1)

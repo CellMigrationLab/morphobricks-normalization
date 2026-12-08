@@ -12,7 +12,8 @@ histograms (counts, limits, representatives, tails) and the Parquet table of ord
 bit-identical to v0.10.0 (`tools/dump_outputs.py`); what moves is the representative-error bound
 of float histograms (and so the `exact` flags and the `approximate_parameters` warning that read
 it), the intensity checks, the order statistics of `pooling="conditions"` at exact ties (and the
-fitted parameters that read them), and the refusals.
+fitted parameters that read them), percentile ranks at decimal ties such as `q = 7` of 100 values
+(ChatGPT bt B2), and the refusals.
 
 ### Behaviour changes (read before upgrading)
 
@@ -87,6 +88,17 @@ value and what to do. Nothing is repaired silently.
   it. On exact integer data a percentile or median at such a tie can move by a whole value (the
   issue's example: median 2.0 → 1.0). Totals past 2**53 take an exact rational rank too. With
   equal pixel counts the ranks are `PooledHistogram`'s, as before.
+- **The percentile rank is exact decimal arithmetic everywhere (ChatGPT bt B2; owner sign-off
+  pending).** `max(1, ceil(q · N / 100))` is computed with integers, `q` the declared decimal
+  (`repr` of the float), for `PooledHistogram`, `WeightedHistogram` (exact and float weights),
+  the robust-range limits and per-plane order statistics. float64's `q / 100 * N` rounded past a
+  whole number at some ties, and NumPy's `inverted_cdf` does too: `q = 7`, `N = 100` gave rank 8
+  (now 7); `q = 99.9`, `N` a multiple of 1000 gave rank `N − N/1000 + 1` (now `N − N/1000`;
+  on a 1000 × 1000 uint16 image the scale moves by at most one grey level, owner sign-off 8 December 2026).
+  A `q` is read as the shortest decimal of its float: `np.float32(99.9)` is 99.9000015258789, not 99.9. The default
+  percentiles 1 and 99.8, the median and the robust range's 0.01 and 99.99 never hit such a tie
+  up to 2·10⁷ values; 99.9 of
+  `DEFAULT_PERCENTILES` (pooled summaries) and user-chosen percentiles such as 7 can.
 - **Repeat intensity check (#134, #21, #22).** `repeat_intensity_shift` treats the biological
   repeat as the unit, as MorphoCoverage does: a repeat's value is the mean of its images'
   medians, judged against all the repeats of its condition (Hampel rule, robust SD = MAD ×
@@ -103,6 +115,14 @@ value and what to do. Nothing is repaired silently.
   have the same median takes that median exactly (a mean of equal floats can round away from it,
   and that rounding noise was judged as a spread). A deviation or distance past float64's range
   is stated in the same notes ("overflow") instead of being flagged or skipped silently.
+  ChatGPT bt B1 (owner sign-off pending): equality is tested before any median, and the median,
+  MAD and SD are computed with exact power-of-two scaling, so a tiny non-zero spread is no longer
+  0 (fifteen repeats at 0 and one at 1e-200: a false "zero spread" note became the warning that
+  the last repeat is 4 SDs away) and a finite spread of huge values is no longer `inf` (an
+  "overflow" note became a judged comparison). Equal huge values are "zero spread", not
+  "overflow". A repeat whose distance from the median passes float64 is named alone in the
+  "overflow" note; the other repeats are judged (one overflowing repeat used to hide a shifted
+  one).
 - **Saturation that cannot be assessed is said (#112).** An integer image whose saturated
   fraction is blank, because the dtype maximum shares a bin or tail with lower values, gets one
   `saturation_not_assessable` note (new severity `"info"`, `issues.INFO`). The info notes come

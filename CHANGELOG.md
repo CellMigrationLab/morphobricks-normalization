@@ -127,7 +127,7 @@ value and what to do. Nothing is repaired silently.
   have the same median takes that median exactly (a mean of equal floats can round away from it,
   and that rounding noise was judged as a spread). A deviation or distance past float64's range
   is stated in the same notes ("overflow") instead of being flagged or skipped silently.
-  ChatGPT bt B1 (owner sign-off pending): equality is tested before any median, and the median,
+  ChatGPT bt B1 (owner sign-off 8 December 2026): equality is tested before any median, and the median,
   MAD and SD are computed with exact power-of-two scaling, so a tiny non-zero spread is no longer
   0 (fifteen repeats at 0 and one at 1e-200: a false "zero spread" note became the warning that
   the last repeat is 4 SDs away) and a finite spread of huge values is no longer `inf` (an

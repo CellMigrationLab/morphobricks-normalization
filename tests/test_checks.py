@@ -415,4 +415,4 @@ def test_a_distance_that_overflows_with_a_finite_deviation_is_beyond_the_limit()
     last = checks._leave_one_out(values, 3.5)[-1]
     assert isinstance(last, checks._Beyond) and last.distance == float("inf")
     # A difference past float64 is still not assessable.
-    assert checks._beyond(1.7e308, -1.7e308, 1.0, False, 3.5) == checks._OVERFLOW
+    assert checks._beyond(1.7e308, -1.7e308, 1.0, False, 3.5, list) == checks._OVERFLOW

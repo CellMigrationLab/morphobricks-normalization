@@ -148,6 +148,7 @@ def designed() -> Iterator[tuple]:
     medians = [-1.7e308, 1.7e308, 0.0, 0.0, 0.0, 0.0]
     yield "image-spread-overflow", {("c", "r0"): [constant(v) for v in medians]}, "", False
     yield from _stable_spread_edges()
+    yield from _subnormal_spread_edges()
 
 
 def _stable_spread_edges() -> Iterator[tuple]:
@@ -174,6 +175,40 @@ def _stable_spread_edges() -> Iterator[tuple]:
         yield f"equal-huge-repeats/{n}", equal, "", False
     medians = [1e308] * 4 + [1.0]
     yield "image-among-equal-huge", {("c", "r0"): [constant(v) for v in medians]}, "", False
+
+
+def _subnormal_spread_edges() -> Iterator[tuple]:
+    """ChatGPT bz B1: spreads below float64's normal range, a repeat mean whose sum overflows."""
+    m = 5e-324  # 2**-1074
+    for k in (1, 2, 3):
+        values = [0.0] * 15 + [k * m]
+        yield (
+            f"repeat-subnormal-spread/{k}m",
+            {("c", f"r{j:02d}"): [constant(v)] for j, v in enumerate(values)},
+            "",
+            False,
+        )
+    medians = [0.0] * 15 + [m, 2 * m]
+    yield "image-subnormal-spread", {("c", "r0"): [constant(v) for v in medians]}, "", False
+    yield (
+        "equal-subnormal-repeats",
+        {("c", f"r{j:02d}"): [constant(m)] for j in range(16)},
+        "",
+        False,
+    )
+    # Review of #140: subnormal deviations that still hold many significant digits.
+    for name, values in (
+        ("repeat-subnormal-mad", [1e-310, -1e-310] * 3 + [1e-300]),
+        ("repeat-subnormal-sd", [0.0] * 14 + [m, 2 * m, 1e-320]),
+        ("repeat-mad-one-step", [0.0, m, -m, m, -m, 0.0, 0.0, 10 * m]),
+    ):
+        yield name, {("c", f"r{j:02d}"): [constant(v)] for j, v in enumerate(values)}, "", False
+    medians = [1e-310, -1e-310] * 4 + [1e-300]
+    yield "image-subnormal-mad", {("c", "r0"): [constant(v) for v in medians]}, "", False
+    means = {("c", "r0"): [constant(1e308), constant(1.1e308)]}
+    for j, v in enumerate([1.0500001e308, 1.0499999e308, 1.0500002e308], start=1):
+        means["c", f"r{j}"] = [constant(v)]
+    yield "repeat-mean-sum-overflow", means, "", False
 
 
 def random_designs(rng: np.random.Generator) -> Iterator[tuple[str, Design, str, bool]]:

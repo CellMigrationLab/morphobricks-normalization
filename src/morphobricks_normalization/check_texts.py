@@ -10,6 +10,7 @@ from .issues import (
     WARNING,
     Issue,
 )
+from .stable_spread import Exact
 
 OUTLIER_ACTION = (
     "Look at the image: an image far from the others of its biological repeat may be out of "
@@ -125,13 +126,18 @@ def repeat_shift(
     typical: float,
     deviation: float,
     from_sd: bool,
+    exact: Exact | None = None,
 ) -> Issue:
     """Return the ``repeat_intensity_shift`` warning of one repeat.
 
     ``where`` is the condition, channel, number of repeats and limit; ``n`` the repeat's image
-    count; ``typical`` the median of the repeats' values.
+    count; ``typical`` the median of the repeats' values. ``exact``: the judgement in rational
+    arithmetic of a deviation below float64's normal range (ChatGPT bz B1).
     """
     condition, channel, count, limit = where
+    distance, shown = abs(value - typical) / deviation, number_text(deviation)
+    if exact is not None:
+        distance, shown, from_sd = exact.distance, exact.deviation_text, exact.from_sd
     scale = (
         ", the standard deviation of the repeats' values, since their median absolute deviation "
         "is 0"
@@ -143,9 +149,9 @@ def repeat_shift(
         REPEAT_INTENSITY_SHIFT,
         f"Biological repeat '{repeat}' of condition '{condition}', channel {channel}: the mean of "
         f"its {n} image medians, {number_text(value)}, is "
-        f"{abs(value - typical) / deviation:.3g} robust deviations from {number_text(typical)}, "
+        f"{distance:.3g} robust deviations from {number_text(typical)}, "
         f"the median of the {count} biological repeats of '{condition}' with this channel, each "
-        f"the mean of its image medians (robust deviation {number_text(deviation)}{scale}; limit "
+        f"the mean of its image medians (robust deviation {shown}{scale}; limit "
         f"{limit:g}).",
         items=(f"{condition}/{repeat}",),
         action=SHIFT_ACTION,

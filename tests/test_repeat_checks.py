@@ -253,10 +253,12 @@ def test_repeats_with_one_value_are_said_not_assessable():
     )
 
 
-def test_repeat_values_past_the_float64_range_are_said_not_assessable():
+def test_repeat_means_near_the_float64_maximum_are_judged():
     """Review of #134: the mean of image medians near the float64 maximum overflowed to inf,
     the deviation became NaN and the repeat check said nothing at all. Two different images
-    per repeat, so the mean is taken (equal medians are that median exactly, L39)."""
+    per repeat, so the mean is taken (equal medians are that median exactly, L39). The mean of
+    finite values is finite (ChatGPT bz B1): it is computed, and the repeats are judged; the
+    last repeat is about 2.2 robust deviations away, within the limit 3."""
     big = np.finfo(np.float64).max
     design = {
         ("c", f"r{k}"): [np.full((8, 8), big * f) for f in ((0.9, 0.95) if k < 4 else (0.1, 0.1))]
@@ -265,9 +267,7 @@ def test_repeat_values_past_the_float64_range_are_said_not_assessable():
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         issues = intensity_checks(summaries_of(design))
-    notes = [i for i in issues if i.code == "repeat_shift_not_assessable"]
-    assert [i.items for i in notes] == [tuple(f"c/r{k}" for k in range(5))]
-    assert "(overflow)" in notes[0].message
+    assert [i for i in issues if i.code.startswith("repeat_")] == []
 
 
 # L39 (bp B3): exact constants and non-finite distances are said, never judged by rounding.
@@ -427,6 +427,7 @@ def test_sample_sd_is_numpy_bit_for_bit_on_ordinary_values():
 def test_a_repeat_far_beyond_a_subnormal_deviation_is_flagged_not_unassessable():
     # The difference and the deviation are finite and the deviation is above 0, but their ratio
     # overflows to inf: the repeat is beyond the limit (as on main), not "not assessable".
+    # The deviation is below float64's normal range: judged exactly (review of #140), the same.
     tiny = 5e-324
     values = [tiny, -tiny, tiny, -tiny, tiny, -tiny, 1.0]
     issues = intensity_checks(repeats_of(values))

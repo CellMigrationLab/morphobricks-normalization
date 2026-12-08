@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import NamedTuple
 
 import numpy as np
@@ -85,9 +86,10 @@ from .issues import (
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
+from .stable_spread import LOST, exact_comparison, mad_lost, mean, needs_exact
 from .stable_spread import median as _median
 from .stable_spread import medians_without as _medians_without
-from .summaries import ImageSummary, IncompatibleSummariesError
+from .summaries import ImageSummary, check_same_percentiles, summary_order
 
 # Fewest biological repeats with a channel among which a shifted repeat is looked for: with fewer,
 # one of the two others sets the spread. MorphoCoverage's INFLUENCE_MIN_FIELDS (commit 3173588,
@@ -120,8 +122,8 @@ def intensity_checks(
         Empty when nothing is found and every check could be made.
     """
     settings = IntensityCheckSettings() if settings is None else settings
-    summaries = sorted(summaries, key=_order)
-    _check_same_percentiles(summaries)
+    summaries = sorted(summaries, key=summary_order)
+    check_same_percentiles(summaries)
     outliers, outlier_notes = _image_outliers(summaries, settings)
     shifts, shift_notes = _repeat_shifts(summaries, settings)
     return [
@@ -166,7 +168,7 @@ def unchecked_channels(summaries: Iterable[ImageSummary]) -> list[Issue]:
             action=UNASSESSED_ACTION,
             channel=channel,
         )
-        for summary in sorted(summaries, key=_order)
+        for summary in sorted(summaries, key=summary_order)
         for channel, median in zip(summary.channels, summary.median, strict=True)
         if median is None
     ]
@@ -200,7 +202,10 @@ def _image_outliers(
                     continue
                 values = [value for _, value in present]
                 where = (condition, repeat, channel, name, len(values))
-                unassessed: dict[str, list[str]] = {_ZERO_SPREAD: [], _OVERFLOW: []}
+                unassessed: dict[str, list[str]] = {
+                    _ZERO_SPREAD: [],
+                    _OVERFLOW: [],
+                }
                 for (summary, value), comparison in zip(
                     present, _leave_one_out(values, settings.outlier_limit), strict=True
                 ):
@@ -238,7 +243,8 @@ def _outlier(
         f"{number_text(value)} is {comparison.distance:.3g} robust deviations from "
         f"{number_text(comparison.reference)}, the median of the other {n - 1} images of "
         f"condition '{condition}', biological repeat '{repeat}' (robust "
-        f"deviation {number_text(comparison.deviation)}{scale}; limit {settings.outlier_limit:g})."
+        f"deviation {comparison.deviation_text or number_text(comparison.deviation)}{scale}; "
+        f"limit {settings.outlier_limit:g})."
     )
     return Issue(
         WARNING,
@@ -267,7 +273,7 @@ def _repeat_values(
             values[repeat] = (float(medians[0]), len(medians))
         elif medians:
             with np.errstate(over="ignore"):
-                values[repeat] = (float(np.mean(medians)), len(medians))
+                values[repeat] = (mean(medians), len(medians))
     return values
 
 
@@ -309,7 +315,7 @@ def _repeat_shifts(
                 notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
                 continue
             typical = _median(array)
-            with np.errstate(over="ignore"):
+            with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
                 gaps = np.abs(array - typical)
                 distances = gaps / deviation
             # A difference past float64 makes only that repeat not assessable; the others are
@@ -323,10 +329,16 @@ def _repeat_shifts(
                 )
             stands_out = np.isfinite(gaps) & (distances > settings.outlier_limit)
             for (repeat, (value, n)), flagged in zip(values.items(), stands_out, strict=True):
+                exact = None  # a deviation below float64's normal range: judged exactly (bz B1)
+                if needs_exact(deviation) and math.isfinite(abs(value - typical)):
+                    exact = exact_comparison(
+                        value, array, settings.outlier_limit, NORMAL_CONSISTENCY
+                    )
+                    flagged = exact.beyond
                 if not flagged:
                     continue
                 where = (condition, channel, len(values), settings.outlier_limit)
-                issue = repeat_shift(where, repeat, value, n, typical, deviation, from_sd)
+                issue = repeat_shift(where, repeat, value, n, typical, deviation, from_sd, exact)
                 issues.append(((order, list(repeats).index(repeat), channel), issue))
     # Condition by condition, repeat by repeat, then channel by channel.
     issues.sort(key=lambda item: item[0])
@@ -435,7 +447,9 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     MorphoCoverage's rule takes the SD of the rounded mean. The median and MAD of finite values
     are recomputed on the values divided by 4 (exact) where float64 would overflow
     (:func:`_median`), and the SD is computed on the values scaled by a power of two
-    (:func:`_sample_sd`), so a tiny or huge finite spread is never 0 or infinite by rounding.
+    (:func:`_sample_sd`), so a tiny or huge finite spread is never 0 or infinite by rounding. An
+    SD that float64 still rounds to 0 (of [0] * 15 + [2**-1074]) is ``LOST`` (ChatGPT bz B1), and
+    so is a MAD of 0 that is only float64's rounding (:func:`.stable_spread.mad_lost`).
     """
     values = np.asarray(values, dtype=np.float64)
     if values.size < 2 or values.min() == values.max():
@@ -452,7 +466,10 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     deviation = NORMAL_CONSISTENCY * mad
     if deviation > 0:
         return deviation, False
-    return _sample_sd(values), True
+    if mad_lost(values, centre):  # the exact MAD may be > 0: judged exactly (review of #140)
+        return LOST, False
+    sd = _sample_sd(values)
+    return (LOST if sd == 0 else sd), True  # values not all equal: never 0 (ChatGPT bz B1)
 
 
 def _sample_sd(values: np.ndarray) -> float:
@@ -487,6 +504,7 @@ class _Beyond(NamedTuple):
     deviation: float
     distance: float
     from_sd: bool  # the SD stood in for a MAD of 0 (:func:`_robust_sd`)
+    deviation_text: str = ""  # an exact deviation below float64's normal range (bz B1)
 
 
 def _compare(value: float, others: list[float], limit: float) -> _Beyond | str | None:
@@ -498,13 +516,21 @@ def _compare(value: float, others: list[float], limit: float) -> _Beyond | str |
     when ``value`` is within the limit, or the deviation is not a number.
     """
     values = np.asarray(others, dtype=np.float64)
-    return _beyond(value, _median(values), *_robust_sd(values), limit)
+    return _beyond(value, _median(values), *_robust_sd(values), limit, lambda: values)
 
 
 def _beyond(
-    value: float, reference: float, deviation: float, from_sd: bool, limit: float
+    value: float,
+    reference: float,
+    deviation: float,
+    from_sd: bool,
+    limit: float,
+    others: Callable[[], np.ndarray],
 ) -> _Beyond | str | None:
-    """:func:`_compare`'s result from the median and the robust deviation of the others."""
+    """:func:`_compare`'s result from the median and the robust deviation of the others.
+
+    A deviation below float64's normal range is judged exactly on ``others()`` (bz B1).
+    """
     if deviation == 0:
         return _ZERO_SPREAD
     with np.errstate(over="ignore", invalid="ignore"):
@@ -512,6 +538,10 @@ def _beyond(
         distance = gap / deviation
     if not (math.isfinite(deviation) and math.isfinite(gap)):
         return _OVERFLOW  # a scale or difference past float64 (L39): said, never silent
+    if needs_exact(deviation):
+        exact = exact_comparison(value, others(), limit, NORMAL_CONSISTENCY)
+        found = _Beyond(reference, deviation, exact.distance, exact.from_sd, exact.deviation_text)
+        return found if exact.beyond else None
     return _Beyond(reference, deviation, distance, from_sd) if distance > limit else None
 
 
@@ -553,7 +583,8 @@ def _leave_one_out_sorted(values: list[float], limit: float) -> list[_Beyond | s
         deviation, from_sd = NORMAL_CONSISTENCY * float(absolute_deviation[i]), False
         if not deviation > 0:
             deviation, from_sd = _robust_sd(np.delete(array, i))
-        found.append(_beyond(value, float(reference[i]), deviation, from_sd, limit))
+        others = partial(np.delete, array, i)
+        found.append(_beyond(value, float(reference[i]), deviation, from_sd, limit, others))
     return found
 
 
@@ -567,31 +598,3 @@ def _value(summary: ImageSummary, statistic: str, channel: str) -> float | None:
     if channel not in summary.channels:
         return None
     return getattr(summary, statistic)[summary.channels.index(channel)]
-
-
-def _check_same_percentiles(summaries: list[ImageSummary]) -> None:
-    """Refuse summaries computed with different percentile definitions (issue #55)."""
-    by_definition: dict[tuple[float, float], list[str]] = {}
-    for s in summaries:
-        by_definition.setdefault(tuple(s.percentile), []).append(s.source_relative_path)
-    if len(by_definition) > 1:
-        parts = []
-        for (low, high), names in sorted(by_definition.items()):
-            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-            parts.append(f"percentiles ({low:g}, {high:g}): {shown}")
-        raise IncompatibleSummariesError(
-            f"These images have summaries with different percentile definitions "
-            f"({'; '.join(parts)}). Values at different percentiles are different measurements and "
-            "cannot be compared. Summarize every "
-            "image with one percentile pair, with image_summaries(records, percentile=...)."
-        )
-
-
-def _order(summary: ImageSummary) -> tuple[str, ...]:
-    # The order of image_summaries: labels from the top down, then the path.
-    return (
-        summary.condition,
-        summary.biological_repeat,
-        summary.technical_repeat,
-        summary.source_relative_path,
-    )

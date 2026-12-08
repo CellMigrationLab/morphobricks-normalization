@@ -226,6 +226,34 @@ def image_summaries(
     return [_summary(planes, (low, high)) for _, planes in sorted(images.items())]
 
 
+def check_same_percentiles(summaries: list[ImageSummary]) -> None:
+    """Refuse summaries of different percentile definitions, for the intensity checks (#55)."""
+    by_definition: dict[tuple[float, float], list[str]] = {}
+    for s in summaries:
+        by_definition.setdefault(tuple(s.percentile), []).append(s.source_relative_path)
+    if len(by_definition) > 1:
+        parts = []
+        for (low, high), names in sorted(by_definition.items()):
+            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+            parts.append(f"percentiles ({low:g}, {high:g}): {shown}")
+        raise IncompatibleSummariesError(
+            f"These images have summaries with different percentile definitions "
+            f"({'; '.join(parts)}). Values at different percentiles are different measurements and "
+            "cannot be compared. Summarize every "
+            "image with one percentile pair, with image_summaries(records, percentile=...)."
+        )
+
+
+def summary_order(summary: ImageSummary) -> tuple[str, ...]:
+    """Return the order of image_summaries: labels from the top down, then the path."""
+    return (
+        summary.condition,
+        summary.biological_repeat,
+        summary.technical_repeat,
+        summary.source_relative_path,
+    )
+
+
 def _check_percentile(percentile: tuple[float, float]) -> tuple[float, float]:
     low, high = (float(q) for q in percentile)
     if not 0 <= low < high <= 100:

@@ -1344,11 +1344,12 @@ deviation past the float64 range (or NaN) is said not assessable for the whole c
 (overflow, L39); a difference from the median past float64 makes only that image or repeat not
 assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
-and is flagged, as it always was. Values not all equal whose robust deviation is below the
-smallest normal float64 (2**-1022), where float64 rounds it to 0 or to a few multiples of
-2**-1074, are never "zero spread": each image or repeat whose distance in that deviation is finite
-is said not assessable ("spread below float64 precision"; ChatGPT bz B1), and one whose ratio
-overflows is flagged as above. A repeat's mean of finite image medians whose float64 sum overflows
+and is flagged, as it always was. Where the robust deviation of values not all equal is
+below the smallest normal float64 (2**-1022), where float64 holds it with fewer significant bits
+or rounds it to 0, the comparison is judged exactly in rational arithmetic: the exact median, the
+exact MAD times the float64 constant 1.482602218505602, or where that is 0 the exact SD (the
+squared distance compared with the limit squared times the variance). It is never "zero spread"
+and never refused (ChatGPT bz B1); the message gives the distance and the deviation rounded. A repeat's mean of finite image medians whose float64 sum overflows
 is computed on the medians divided by a power of two at least twice their count, then multiplied
 back, so it is finite. Where NumPy's median, MAD and SD are finite and do not
 underflow (in intermediates or the result), the outlier check is bit for bit what it was, except where a difference of two finite

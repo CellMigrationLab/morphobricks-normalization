@@ -6,13 +6,16 @@ non-zero spread to 0 (squares that underflow) or a finite median or spread to in
 float64). Here the median is computed on values scaled by a power of two, which is exact, so
 wherever the direct computation does not overflow the result is its bits exactly. The sample SD,
 whose home is :mod:`.checks` (the gates' register), is scaled there the same way. A non-zero
-spread below float64's normal range cannot be measured precisely: :func:`below_precision` says
-when, so that it is reported as such and never as "all equal" (ChatGPT bz B1).
+spread below float64's normal range is never "all equal" (ChatGPT bz B1): :func:`needs_exact`
+says when float64 cannot hold it, and :func:`exact_comparison` judges it in rational arithmetic.
 """
 
 from __future__ import annotations
 
 import math
+from decimal import Decimal, localcontext
+from fractions import Fraction
+from typing import NamedTuple
 
 import numpy as np
 
@@ -62,23 +65,66 @@ def mean(values: list[float]) -> float:
     return math.ldexp(float(np.mean(np.ldexp(values, -shift))), shift)
 
 
-# A comparison of values not all equal whose robust deviation is below float64's normal range,
-# where float64 rounds it to 0 or to a few multiples of 2**-1074: not assessable (ChatGPT bz B1).
-IMPRECISE = "imprecise"
 # The robust SD of values not all equal whose SD float64 rounds to 0: never a real deviation.
 LOST = -1.0
 # The smallest normal float64 (2**-1022); below it float64 holds fewer significant bits.
 _TINY = float(np.finfo(np.float64).tiny)
 
 
-def below_precision(deviation: float, gap: float) -> bool:
-    """Whether ``deviation``, of values not all equal, is too small for float64 to judge ``gap``.
+class Exact(NamedTuple):
+    """An exact judgement: beyond the limit, the distance, the deviation as text, SD used."""
 
-    True for :data:`LOST`, and for a deviation below the smallest normal float64 unless the
-    ratio ``gap / deviation`` overflows: then the value is beyond any limit whatever the
-    rounding of the deviation (ChatGPT bt), and it is judged.
+    beyond: bool
+    distance: float
+    deviation_text: str
+    from_sd: bool
+
+
+def needs_exact(deviation: float) -> bool:
+    """Whether a robust deviation of values not all equal is below float64's normal range.
+
+    There float64 holds it with fewer significant bits, or rounds it to 0 (:data:`LOST`), so
+    the comparison is judged by :func:`exact_comparison` instead (review of #140, bz B1).
     """
-    if deviation == LOST:
-        return True
-    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-        return 0 < deviation < _TINY and math.isfinite(gap / deviation)
+    return deviation == LOST or 0 < deviation < _TINY
+
+
+def exact_comparison(value: float, values: np.ndarray, limit: float, consistency: float) -> Exact:
+    """Judge ``value`` against ``values`` (not all equal) in exact rational arithmetic.
+
+    The reference is the exact median of ``values``; the robust deviation ``consistency`` times
+    their exact MAD, or where that is 0 their exact sample SD (``ddof=1``): the detector rule of
+    :mod:`.checks` without rounding. ``value`` is beyond ``limit`` when its distance from the
+    reference exceeds ``limit`` deviations (for the SD, compared squared, so no square root is
+    rounded). The distance and the deviation are given rounded only for the message.
+    """
+    exact = sorted(Fraction(float(v)) for v in values)
+    centre = _exact_median(exact)
+    gap = abs(Fraction(float(value)) - centre)
+    bound = Fraction(float(limit))
+    mad = _exact_median(sorted(abs(x - centre) for x in exact))
+    with localcontext() as context:
+        context.prec = 30
+        if mad > 0:
+            deviation = Fraction(float(consistency)) * mad
+            beyond = gap > bound * deviation
+            ratio = _decimal(gap / deviation)
+            shown = _decimal(deviation)
+        else:
+            average = sum(exact) / len(exact)
+            variance = sum((x - average) ** 2 for x in exact) / (len(exact) - 1)
+            beyond = gap * gap > bound * bound * variance
+            ratio = _decimal(gap * gap / variance).sqrt()
+            shown = _decimal(variance).sqrt()
+        context.prec = 6
+        text = f"{(+shown).normalize():g}".replace("E", "e")
+    return Exact(beyond, float(ratio), text, mad == 0)
+
+
+def _exact_median(ordered: list[Fraction]) -> Fraction:
+    half, odd = divmod(len(ordered), 2)
+    return ordered[half] if odd else (ordered[half - 1] + ordered[half]) / 2
+
+
+def _decimal(value: Fraction) -> Decimal:
+    return Decimal(value.numerator) / Decimal(value.denominator)

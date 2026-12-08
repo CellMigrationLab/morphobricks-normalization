@@ -134,11 +134,13 @@ value and what to do. Nothing is repaired silently.
   "overflow" note became a judged comparison). Equal huge values are "zero spread", not
   "overflow". A repeat whose distance from the median passes float64 is named alone in the
   "overflow" note; the other repeats are judged (one overflowing repeat used to hide a shifted
-  one). ChatGPT bz B1 (owner sign-off pending): values not all equal whose robust deviation is
-  below the smallest normal float64 (2**-1022), where float64 rounds it to 0 or a few multiples
-  of 2**-1074, get a new "(spread below float64 precision)" note, never the "zero spread" one
-  (fifteen repeats at 0 and one at 5e-324: the false "all have the value 0" note); a distance
-  whose ratio to such a deviation overflows is still flagged. A repeat's mean of finite image
+  one). ChatGPT bz B1 (owner sign-off pending): where the robust deviation of values not all
+  equal is below the smallest normal float64 (2**-1022), and float64 holds it with fewer
+  significant bits or rounds it to 0, the comparison is judged exactly, in rational arithmetic
+  (exact median, MAD × 1.482602218505602, or the SD compared squared), never refused and never
+  "zero spread". Fifteen repeats at 0 and one at 5e-324 gave the false note "all have the value
+  0"; the last repeat is now flagged at its exact 4 SDs. A MAD of one 5e-324 step was rounded
+  by float64 to a distance of 10 instead of 6.74. Outside that range nothing changes. A repeat's mean of finite image
   medians whose float64 sum overflows (1e308 and 1.1e308) is computed by power-of-two scaling and
   judged, no longer an "overflow" note.
 - **Saturation that cannot be assessed is said (#112).** An integer image whose saturated

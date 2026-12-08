@@ -427,15 +427,12 @@ def test_sample_sd_is_numpy_bit_for_bit_on_ordinary_values():
 def test_a_repeat_far_beyond_a_subnormal_deviation_is_flagged_not_unassessable():
     # The difference and the deviation are finite and the deviation is above 0, but their ratio
     # overflows to inf: the repeat is beyond the limit (as on main), not "not assessable".
-    # The deviation (3 * 5e-324, rounded from 2.97 * 5e-324) is below float64's normal range:
-    # the other repeats, whose distances it would give rounded, are not assessable (bz B1).
+    # The deviation is below float64's normal range: judged exactly (review of #140), the same.
     tiny = 5e-324
     values = [tiny, -tiny, tiny, -tiny, tiny, -tiny, 1.0]
     issues = intensity_checks(repeats_of(values))
-    assert [i.code for i in issues] == ["repeat_intensity_shift", "repeat_shift_not_assessable"]
-    assert "inf robust deviations" in issues[0].message and issues[0].items == ("c/r06",)
-    assert "(spread below float64 precision)" in issues[1].message
-    assert issues[1].items == tuple(f"c/r{k:02d}" for k in range(6))
+    assert [i.code for i in issues] == ["repeat_intensity_shift"]
+    assert "inf robust deviations" in issues[0].message
 
 
 def test_an_image_spread_near_float64_is_measured_and_only_overflowing_gaps_said():

@@ -115,7 +115,7 @@ src/morphobricks_normalization/
                     unchecked_channels: channels without finite pixels
   stable_spread.py  the checks' median of a quarter and mean scaled by a power of two where
                     float64's sum overflows, the leave-one-out medians (ChatGPT bt B1), and
-                    when a non-zero spread is below float64's precision (ChatGPT bz B1)
+                    the exact judgement of a spread below float64's normal range (bz B1)
   parameter_checks.py  finite offsets, positive scales and whole channel indices that
                     NormalizationParameters and Parameters check when made; the scope
                     from_columns checks against the settings

@@ -2,8 +2,8 @@
 
 The smallest subnormal m = 2**-1074: fifteen 0 and one m are finite, distinguishable values whose
 sample SD is m/4, which float64 cannot hold (it rounds to 0). Only exactly equal values may give
-the "zero spread" note; a non-zero spread float64 cannot measure precisely is said to be not
-assessable, for that reason.
+the "zero spread" note. Where the robust deviation is below the smallest normal float64, the
+comparison is judged in exact rational arithmetic (independent review of #140), never refused.
 """
 
 import math
@@ -34,25 +34,22 @@ def _median_notes(issues):
 
 
 @pytest.mark.parametrize("k", [1, 2, 3])
-def test_a_nonconstant_subnormal_repeat_spread_is_not_called_all_equal(k):
-    # SD of [0]*15 + [k*m] is k*m/4: 0 in float64 for k = 1, 2; m for k = 3, which would put the
-    # last repeat 3 (not 4) SDs away and miss it at the limit 3. Not assessable, never "zero".
+def test_a_nonconstant_subnormal_repeat_spread_is_judged_exactly(k):
+    # SD of [0]*15 + [k*m] is k*m/4: 0 in float64 for k = 1, 2 (the false "all equal" note); m
+    # for k = 3, which put the last repeat 3 (not 4) SDs away. Judged exactly: 4 SDs, flagged.
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         issues = intensity_checks(repeats_of([0.0] * 15 + [k * M]))
-    assert warnings_of(issues) == []
-    assert not [i for i in issues if "(zero spread)" in i.message]
-    (note,) = issues
-    assert note.code == "repeat_shift_not_assessable"
-    assert "(spread below float64 precision)" in note.message
-    assert "not all equal" in note.message
-    assert len(note.items) == 16
+    assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r15",))]
+    assert "is 4 robust deviations from 0" in issues[0].message
+    shown = {1: "1.23516e-324", 2: "2.47033e-324", 3: "3.70549e-324"}[k]  # k * m / 4, exactly
+    assert f"robust deviation {shown}, the standard deviation" in issues[0].message
 
 
 def test_the_review_example_is_not_all_equal():
     # ChatGPT bz B1, exactly: m = nextafter(0, 1), repeat values [0.0] * 15 + [m].
     issues = intensity_checks(repeats_of([0.0] * 15 + [math.nextafter(0.0, 1.0)]))
-    assert ["(spread below float64 precision)" in i.message for i in issues] == [True]
+    assert [i.code for i in issues] == ["repeat_intensity_shift"]
 
 
 def test_exactly_equal_subnormal_repeats_are_zero_spread():
@@ -61,13 +58,13 @@ def test_exactly_equal_subnormal_repeats_are_zero_spread():
 
 
 def test_an_image_among_nonconstant_subnormal_others_is_not_zero_spread():
-    # Every image's others hold at least one m among zeros: their SD is below float64's range.
+    # img16 (2m) is 8 SDs (m/4) from its others [0]*15 + [m]; img15 (m) is 2 SDs (m/2) away.
     issues = intensity_checks(_images([0.0] * 15 + [M, 2 * M]))
-    notes = _median_notes(issues)
-    assert not [n for n in notes if "(zero spread)" in n.message]
-    (note,) = notes
-    assert "(spread below float64 precision)" in note.message and len(note.items) == 17
-    assert warnings_of(issues) == []
+    assert _median_notes(issues) == []
+    assert [(i.code, i.items) for i in warnings_of(issues)] == [
+        ("image_intensity_outlier", ("img16.tif",))
+    ]
+    assert "is 8 robust deviations" in issues[0].message
 
 
 def test_images_among_exactly_equal_subnormal_others_are_zero_spread():
@@ -98,3 +95,36 @@ def test_a_finite_repeat_mean_whose_sum_overflows_is_judged():
         warnings.simplefilter("error")
         issues = intensity_checks(summaries)
     assert not [i for i in issues if "(overflow)" in i.message]
+
+
+# Independent review of #140: a deviation below 2**-1022 still holds many significant digits.
+# Values below the normal range are judged exactly (rational arithmetic), never refused.
+
+
+def test_repeats_of_a_subnormal_mad_are_judged_exactly():
+    # MAD 2e-310, robust deviation about 2.97e-310: the last repeat is about 3.4e9 of them away.
+    issues = intensity_checks(repeats_of([1e-310, -1e-310] * 3 + [1e-300]))
+    assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r06",))]
+    assert "robust deviation 2.9652e-310" in issues[0].message
+
+
+def test_an_image_among_subnormal_mad_others_is_judged_exactly():
+    issues = intensity_checks(_images([1e-310, -1e-310] * 4 + [1e-300]))
+    assert [(i.code, i.items) for i in warnings_of(issues)] == [
+        ("image_intensity_outlier", ("img08.tif",))
+    ]
+    assert not [i for i in issues if "float64 precision" in i.message]
+
+
+def test_a_subnormal_sd_is_judged_exactly():
+    # Exact distance 4.1235 (float64 also gave 4.12): flagged at the limit 3.
+    issues = intensity_checks(repeats_of([0.0] * 14 + [M, 2 * M, 1e-320]))
+    assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r16",))]
+    assert "is 4.12 robust deviations" in issues[0].message
+
+
+def test_a_mad_of_one_subnormal_step_gives_the_exact_distance():
+    # MAD = m; float64 rounds 1.4826 * m to m (distance 10), the exact distance is 6.74.
+    issues = intensity_checks(repeats_of([0.0, M, -M, M, -M, 0.0, 0.0, 10 * M]))
+    assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r07",))]
+    assert "is 6.74 robust deviations" in issues[0].message

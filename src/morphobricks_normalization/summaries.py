@@ -244,6 +244,16 @@ def check_same_percentiles(summaries: list[ImageSummary]) -> None:
         )
 
 
+def summary_order(summary: ImageSummary) -> tuple[str, ...]:
+    """Return the order of image_summaries: labels from the top down, then the path."""
+    return (
+        summary.condition,
+        summary.biological_repeat,
+        summary.technical_repeat,
+        summary.source_relative_path,
+    )
+
+
 def _check_percentile(percentile: tuple[float, float]) -> tuple[float, float]:
     low, high = (float(q) for q in percentile)
     if not 0 <= low < high <= 100:

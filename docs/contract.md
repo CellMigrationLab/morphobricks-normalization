@@ -221,7 +221,7 @@ tail's mean and its count.
 |---|---|---|
 | min, max | Smallest `pixel_min`, largest `pixel_max` | Exact |
 | mean, std | Count-weighted mean and population std (÷N) of representatives; tails count with their centred moments (count, mean, std, §1.4). The weighted sums are correctly rounded sums of the products (`math.fsum`), so they never depend on the CPU thread count or BLAS library (#67). When the squares overflow float64 although every value is finite (`[-1e200, 1e200]`), the std is computed with the values divided by a power of two, exactly, so a finite spread is never reported as infinite (#33) | Exact for exact histograms; otherwise very close (errors cancel) |
-| percentile q | Smallest representative with cumulative count ≥ ceil(q/100 · N) (numpy `inverted_cdf`) | Within the group's largest per-plane bound |
+| percentile q | Smallest representative with cumulative count ≥ `max(1, ceil(q · N / 100))`, computed in exact integer arithmetic with `q` the declared decimal (the shortest decimal of the float, so `7.0` is 7 and `99.9` is 999/10; ChatGPT bt B2). This is numpy `inverted_cdf` except where NumPy's float64 product `q/100 · N` rounds past a whole number: `q = 7`, `N = 100` (NumPy rank 8, here 7) or `q = 99.9`, `N = 1000` (NumPy 1000, here 999) | Within the group's largest per-plane bound |
 | median | 50th percentile | As percentiles |
 | MAD | Median of \|representative − median\| | Within twice the bound |
 
@@ -273,8 +273,9 @@ once per run with `to_dict()` (keys `library_version`, `histogram_range`,
 
 **Robust limits.** `lo` and `hi` are the inverse-CDF quantiles of the plane's finite pixels
 at `robust_quantiles = (q_low, q_high)` in percent: the value of rank
-`max(1, ceil(q/100 · N))` among the `N` sorted finite pixels (NumPy
-`method="inverted_cdf"`, the percentile rule of §1.2.3), so both are pixel values. The bins
+`max(1, ceil(q · N / 100))` among the `N` sorted finite pixels, in exact integer arithmetic
+(the percentile rule of §1.2.3: NumPy's `method="inverted_cdf"` except where its float64
+product rounds past a whole number), so both are pixel values. The bins
 span `[lo, hi]` with the rules of §1.2.2. Pixels `x < lo` form the **underflow** and pixels
 `x > hi` the **overflow**; each tail keeps its **centred moments** (`HistogramTail`, schema
 version 5; owner decision of 11 November 2026, N65): its count, its mean and its population
@@ -1059,10 +1060,13 @@ exactly (#128): the weight `reference / n_c` of condition `c` is `k_c · s` with
 `L` the least common multiple of the conditions' pixel counts, and `s = reference / L`, so the
 cumulative weights are integer sums (int64, or Python integers past `2**63 − 1`) and a cumulative
 weight exactly at `q/100` of the total is never rounded past it. The rank is §1.2.3's
-`ceil(q/100 · T)` of the integer total `T = Σ k_c · n_c` (in float64, as for `pixels`, while `T`
-fits an int64; the exact product of the float64 `q/100` and `T` beyond). The linear rule's
-positions are `k`-sums times `s`; `h = (W − 1)·q/100` is NumPy's float64 product when `W` is a
-whole number up to `2**53`, the exact product otherwise, with `h − floor(h)` rounded once. With
+`max(1, ceil(q · T / 100))` of the integer total `T = Σ k_c · n_c`, in exact integer arithmetic
+with `q` the declared decimal, at every total (ChatGPT bt B2; before, float64's `(7/100)·100` gave
+rank 8 for a total of 100). The linear rule's positions are `k`-sums times `s`;
+`h = (W − 1)·q/100` is NumPy's float64 product when `W` is a whole number up to `2**53`, the exact
+product with the declared decimal `q` otherwise, with `h − floor(h)` rounded once. With float
+weights, the first value whose float64 cumulative weight reaches `q/100` of the float64 total,
+compared exactly. With
 equal pixel counts every `k_c` is 1, so these are the numbers of `pixels` exactly. The mean and
 standard deviation keep the float64 weights `reference / n_c` (their bits are unchanged).
 
@@ -1325,16 +1329,24 @@ with the limits below (N51), stored by the calling brick with `to_dict()` and re
 `from_dict()`; None uses the defaults. A robust deviation is `MAD × 1.482602218505602` of the
 values compared with, around their median (`numpy.median`), and the standard deviation (`ddof=1`)
 of the same values where that MAD is 0 (the detector rule below; issue #22, owner decision of 6
-December 2026). Where every value compared with is exactly the same, the robust deviation is 0
-before the standard deviation is taken (L39): NumPy's standard deviation of 0.1 repeated 3, 6 or
-7 times is about 1.5e-17 (its mean rounds), a scale that would judge rounding. Then no scale is
-invented: the comparison is said not assessable (below), never skipped in silence and never
-fired. A robust deviation, or a difference from the median, past the float64 range (or NaN) is
-said not assessable too (overflow, L39), never dropped. A distance that is only the ratio of a
+December 2026). Where every value compared with is exactly the same, the robust deviation is 0,
+tested before any median or spread arithmetic (L39, ChatGPT bt B1): NumPy's standard deviation of
+0.1 repeated 3, 6 or 7 times is about 1.5e-17 (its mean rounds), a scale that would judge
+rounding, and `np.median` of an even number of 1e308 is `inf`. Then no scale is invented: the
+comparison is said not assessable (below), never skipped in silence and never fired. The median,
+the MAD and the standard deviation of values not all equal are computed so that a finite result
+is never rounded to 0 or `inf` (ChatGPT bt B1, `stable_spread.py`): the median and MAD of finite
+values whose float64 sums overflow are those of the values divided by 4 (exact), times 4, and the
+standard deviation is NumPy's of the values scaled by the power of two that brings the largest
+into `[0.5, 1)`, scaled back (so the SD of fifteen 0 and one 1e-200 is 2.5e-201, not 0). Where
+NumPy's own computation neither underflows nor overflows these are its bits exactly. A robust
+deviation past the float64 range (or NaN) is said not assessable for the whole comparison
+(overflow, L39); a difference from the median past float64 makes only that image or repeat not
+assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
-and is flagged, as it always was. Where the MAD is above 0 and the values are finite, the
-outlier check is bit for bit what it was, except where a difference of two finite values
-itself passes float64 (which is said, not judged). A
+and is flagged, as it always was. Where NumPy's median, MAD and SD are finite and do not
+underflow, the outlier check is bit for bit what it was, except where a difference of two finite
+values itself passes float64 (which is said, not judged). A
 repeat's images whose medians are all exactly equal give the repeat that value exactly, not their
 rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).
 
@@ -1352,7 +1364,7 @@ never left silent, so that no warning is not read as a check passed (owner decis
 | Code | Said when | Where |
 |---|---|---|
 | `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have exactly the same value (zero spread, issue #22, L39), or their spread or the image's distance from their median is past the float64 range (overflow, L39); `items` lists such images | One per condition, biological repeat, channel, statistic and reason |
-| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has exactly the same value (zero spread, issue #22, L39), or a repeat's value, their spread or a repeat's distance from their median is past the float64 range (overflow, L39); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
+| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has exactly the same value (zero spread, issue #22, L39), or a repeat's value or their spread is past the float64 range (overflow, L39): `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>`. Or a repeat's distance from their median is past the float64 range (overflow, ChatGPT bt B1): `items` lists only those repeats, and the others are judged | One per condition and channel and reason |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
 The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of

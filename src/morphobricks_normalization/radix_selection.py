@@ -9,6 +9,8 @@ order statistics. Key order is value order except that ``-0.0`` sorts just below
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from fractions import Fraction
+from numbers import Rational
 from typing import NamedTuple
 
 import numpy as np
@@ -28,9 +30,29 @@ class Order(NamedTuple):
     equal: int
 
 
-def inverse_cdf_rank(q: float, total: int) -> int:
-    """One-based rank of the inverse-CDF ``q`` percentile among ``total`` values (§1.2.3)."""
-    return max(1, int(np.ceil(q / 100 * total)))
+def percent_fraction(q: float | Rational) -> Fraction:
+    """Return the percentage ``q`` as the exact decimal it was declared as (L37, ChatGPT bt B2).
+
+    A whole number or a :class:`~fractions.Fraction` is taken as it is; a float as the shortest
+    decimal that reads back as it (``repr``), so ``7.0`` is 7 and ``99.9`` is 999/10, never the
+    binary64 neighbour ``99.900000000000005684...``.
+    """
+    if isinstance(q, Rational) and not isinstance(q, bool | np.bool_):
+        return Fraction(int(q.numerator), int(q.denominator))
+    return Fraction(repr(float(q)))
+
+
+def inverse_cdf_rank(q: float | Rational, total: int) -> int:
+    """One-based rank of the inverse-CDF ``q`` percentile among ``total`` values (§1.2.3).
+
+    ``max(1, ceil(q · total / 100))`` in exact integer arithmetic, ``q`` the declared decimal
+    (:func:`percent_fraction`). binary64's ``q / 100 * total`` can round past a whole number
+    (``7 / 100 * 100`` is 7.000000000000001, NumPy's ``inverted_cdf`` rank 8), so it is not
+    used (ChatGPT bt B2).
+    """
+    percent = percent_fraction(q)
+    numerator, denominator = percent.numerator * int(total), percent.denominator * 100
+    return max(1, -(-numerator // denominator))
 
 
 def ordered_keys(values: np.ndarray, dtype: np.dtype) -> np.ndarray:

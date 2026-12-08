@@ -1345,14 +1345,18 @@ deviation past the float64 range (or NaN) is said not assessable for the whole c
 assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
 and is flagged, as it always was. Where the robust deviation of values not all equal is
-below the smallest normal float64 (2**-1022), where float64 holds it with fewer significant bits
-or rounds it to 0, or where float64's MAD of 0 is only rounding (a non-zero absolute deviation
+below the smallest normal float64 (2**-1022) — decided by its exact value where float64's lies in
+`[2**-1022, 2**-1021)`, since the rounding of the median, the MAD, the product or the SD can carry
+an exact deviation just below 2**-1022 up to it (ChatGPT ca B2) — where float64 holds it with fewer
+significant bits or rounds it to 0, or where float64's MAD of 0 is only rounding (a non-zero absolute deviation
 below 2**-1021, as in `[-0.0, -0.0, -2**-1074, 1e-300]`), the comparison is judged exactly in rational arithmetic: the exact median, the
 exact MAD times the float64 constant 1.482602218505602, or where that is 0 the exact SD (the
 squared distance compared with the limit squared times the variance). It is never "zero spread"
-and never refused (ChatGPT bz B1); the message gives the distance and the deviation rounded. A repeat's mean of finite image medians whose float64 sum overflows
-is computed on the medians divided by a power of two at least twice their count, then multiplied
-back, so it is finite. Where NumPy's median, MAD and SD are finite and do not
+and never said not assessable (ChatGPT bz B1); the message gives the distance and the deviation
+rounded. A deviation or gap past float64's range is still said not assessable (overflow), above.
+A repeat's mean of finite image medians whose float64 sum overflows is their exact sum divided by
+their count, rounded once to float64, so it is finite and a representable mean is never rounded
+to 0 (ChatGPT ca B1); where NumPy's mean is finite it is NumPy's mean. Where NumPy's median, MAD and SD are finite and do not
 underflow (in intermediates or the result), the outlier check is bit for bit what it was, except where a difference of two finite
 values itself passes float64 (which is said, not judged). A
 repeat's images whose medians are all exactly equal give the repeat that value exactly, not their

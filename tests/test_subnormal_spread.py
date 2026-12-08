@@ -8,14 +8,16 @@ comparison is judged in exact rational arithmetic (independent review of #140), 
 
 import math
 import random
+import sys
 import warnings
 from dataclasses import replace
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
 from check_designs import direct_summary, repeats_of, warnings_of
-from morphobricks_normalization import intensity_checks
+from morphobricks_normalization import IntensityCheckSettings, intensity_checks, stable_spread
 
 M = math.ldexp(1.0, -1074)  # 5e-324, the smallest subnormal
 
@@ -163,6 +165,9 @@ def _exact_beyond(value, values, limit=Fraction(3)):
 def _draw(rng):
     pool = [0.0, -0.0, M, -M, 2 * M, 3 * M, -5 * M, 1e-320, -1e-320, 1e-310, -1e-310, 1e-300]
     pool += [1.0, 2.2e-308]
+    # Boundary constructions (ChatGPT ca B2): MADs either side of T / C, values near 3 * C * A.
+    pool += [A, -A, A + M, -(A + M), A - M, TINY, -TINY, 3 * TINY, -3 * TINY]
+    pool += _nearest_floats(3 * C * Fraction(A)) + _nearest_floats(3 * C * Fraction(A + M))
     return [
         rng.choice(pool) if rng.random() < 0.85 else rng.uniform(-1e-308, 1e-308)
         for _ in range(rng.randint(4, 14))
@@ -184,3 +189,196 @@ def test_subnormal_and_mixed_cases_match_the_exact_rule():
             others = [values[:j] + values[j + 1 :] for j in range(len(values))]
             want = {f"img{j:02d}.tif" for j, v in enumerate(values) if _exact_beyond(v, others[j])}
             assert got == want, values
+
+
+# ChatGPT ca review of #140. B1: the overflow fallback of the repeat mean lost a representable
+# mean (it scaled the values down, which rounded 32 * m / 5 to 0). B2: a robust deviation whose
+# exact value is just below 2**-1022 but which float64 rounds up to it skipped the exact rule.
+
+BIG = sys.float_info.max
+TINY = math.ldexp(1.0, -1022)  # the smallest normal float64, T
+C = Fraction(1.482602218505602)  # NORMAL_CONSISTENCY, exactly
+# The largest MAD whose exact robust deviation C * A is below T; float64 rounds C * A up to T.
+A = 3037631787648292 * M
+assert C * Fraction(A) < TINY <= C * Fraction(A + M) and 1.482602218505602 * A == TINY
+
+
+def _repeats_of_images(groups):
+    """One biological repeat per entry of ``groups``, one image per median of the entry."""
+    return [
+        replace(
+            direct_summary(f"r{k:02d}/img{i}.tif", 1),
+            biological_repeat=f"r{k:02d}",
+            median=(float(v),),
+        )
+        for k, medians in enumerate(groups)
+        for i, v in enumerate(medians)
+    ]
+
+
+def _shifted(issues):
+    return [i.items[0] for i in issues if i.code == "repeat_intensity_shift"]
+
+
+def _image_outliers(issues):
+    return [i.items[0] for i in issues if i.code == "image_intensity_outlier"]
+
+
+def test_ca_b1_a_cancelling_mean_of_huge_medians_is_not_zero():
+    # Five medians in path order, the exact mean 32m/5, float64's 6m; fifteen repeats of 0.
+    medians = [BIG, BIG, -BIG, -BIG, 32 * M]
+    with np.errstate(over="ignore"):
+        assert stable_spread.mean(medians) == 6 * M
+    issues = intensity_checks(_repeats_of_images([[0.0]] * 15 + [medians]))
+    assert not [
+        i
+        for i in issues
+        if "(zero spread)" in i.message
+        and i.channel == "C0"
+        and i.code == "repeat_shift_not_assessable"
+    ]
+    assert _shifted(issues) == ["c/r15"]
+    shift = next(i for i in issues if i.code == "repeat_intensity_shift")
+    assert "the mean of its 5 image medians, 2.96439e-323, is 4 robust deviations" in shift.message
+
+
+def test_ca_b1_the_images_of_that_repeat_are_said_to_overflow():
+    # Images are judged by their medians, never averaged: the others of each image hold +-M,
+    # whose robust deviation is past float64, so each is not assessable (overflow), as before.
+    medians = [BIG, BIG, -BIG, -BIG, 32 * M]
+    issues = intensity_checks(_images(medians))
+    assert _median_notes(issues) and "(overflow)" in _median_notes(issues)[0].message
+    assert _image_outliers(issues) == []
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [1e308, 1.1e308],  # the bz B1 case, unchanged
+        [BIG, BIG, -BIG, -BIG, 32 * M],
+        [BIG, BIG, -BIG, M],
+        [BIG, BIG, -BIG, 1.0, -1.0],
+        [BIG, BIG, BIG, -BIG, -BIG, -BIG, 3 * M],
+        [BIG, BIG, -BIG, -BIG, -M],
+        [BIG, BIG, -BIG, -BIG, 0.0],
+        [-BIG, -BIG, BIG, BIG, -0.0, 5 * M, -2 * M],
+    ],
+)
+def test_the_overflow_mean_is_the_exact_mean_rounded_once(values):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        direct = float(np.mean(values))
+        assert not math.isfinite(direct)
+        assert stable_spread.mean(values) == float(sum(map(Fraction, values)) / len(values))
+
+
+def test_a_finite_numpy_mean_is_kept_bit_for_bit():
+    rng = random.Random(7)
+    for _ in range(200):
+        values = [rng.uniform(-1e3, 1e3) for _ in range(rng.randint(2, 9))]
+        assert stable_spread.mean(values) == float(np.mean(values))
+    assert stable_spread.mean([0.1] * 3) == float(np.mean([0.1] * 3))
+
+
+def test_ca_b2_a_deviation_rounded_up_to_tiny_is_judged_exactly_repeats():
+    # Median 0, MAD A, the exact deviation C * A just below T; float64 gives T and the ratio
+    # exactly 3, so nothing was flagged. Exactly, 3T - 3 * C * A > 0: flagged.
+    values = [-A, -A, -A, 0.0, A, A, 3 * TINY]
+    assert _exact_beyond(3 * TINY, values)
+    assert _shifted(intensity_checks(repeats_of(values))) == ["c/r06"]
+
+
+def test_ca_b2_a_deviation_rounded_up_to_tiny_is_judged_exactly_images():
+    # The others of the last image: median 0, MAD A (seven values, so no average rounds).
+    medians = [-A, -A, -A, 0.0, A, A, A, 3 * TINY]
+    others = medians[:-1]
+    assert _exact_beyond(3 * TINY, others)
+    assert _image_outliers(intensity_checks(_images(medians))) == ["img07.tif"]
+
+
+def _nearest_floats(target):
+    """The float64 just below, at (if any) and just above an exact rational ``target``."""
+    below = float(target)
+    if Fraction(below) >= target:
+        below = math.nextafter(below, -math.inf)
+    above = math.nextafter(below, math.inf)
+    return [below, above] + ([above] if Fraction(above) == target else [])
+
+
+@pytest.mark.parametrize("mad", [A - M, A, A + M, A + 2 * M])
+def test_both_sides_of_tiny_and_close_strict_inequalities(mad):
+    # Median 0 and MAD ``mad``: below T (A and less) the exact rule decides the floats nearest
+    # 3 * C * mad on either side; from A + M up the deviation is normal, the float route as before.
+    for x in _nearest_floats(3 * C * Fraction(mad)):
+        values = [-mad, -mad, -mad, 0.0, mad, mad, x]
+        array = np.array(values)
+        got = _shifted(intensity_checks(repeats_of(values))) == ["c/r06"]
+        if C * Fraction(mad) < TINY:
+            assert got == bool(_exact_beyond(x, values)), (mad, x)
+        else:
+            deviation = 1.482602218505602 * mad
+            assert (
+                stable_spread.needs_exact(deviation, lambda a=array: a, 1.482602218505602) is False
+            )
+            assert got == (x / deviation > 3), (mad, x)
+
+
+def test_needs_exact_is_decided_by_the_float_deviation_away_from_tiny():
+    def never():
+        raise AssertionError("the values are read only near 2**-1022")
+
+    for deviation in (2 * TINY, 1e-300, 1.0, 1e300, math.inf):
+        assert stable_spread.needs_exact(deviation, never, 1.482602218505602) is False
+    for deviation in (M, TINY / 2, math.nextafter(TINY, 0.0), stable_spread.LOST):
+        assert stable_spread.needs_exact(deviation, never, 1.482602218505602) is True
+
+
+def test_an_sd_rounded_up_to_tiny_is_judged_exactly():
+    # MAD 0 and an exact SD just below T that float64 may round to T: the SD's rule, exactly.
+    for k in range(-3, 4):
+        s = Fraction(TINY) * 4 + k * Fraction(M)  # [0] * 15 + [s]: the SD is s / 4
+        values = [0.0] * 15 + [float(s)]
+        for limit in (3.0, 4.0, math.nextafter(4.0, 0.0)):
+            settings = IntensityCheckSettings(outlier_limit=limit)
+            got = _shifted(intensity_checks(repeats_of(values), settings)) == ["c/r15"]
+            assert got == _exact_beyond(values[-1], values, Fraction(limit)), (k, limit)
+
+
+def test_exact_ties_are_not_beyond_the_limit():
+    # [0] * 15 + [k * m]: the last repeat is exactly 4 SDs away; at the limit 4 it is a tie.
+    for k in (1, 2, 3, 4):
+        values = [0.0] * 15 + [k * M]
+        at = IntensityCheckSettings(outlier_limit=4.0)
+        assert _shifted(intensity_checks(repeats_of(values), at)) == []
+        below = IntensityCheckSettings(outlier_limit=math.nextafter(4.0, 0.0))
+        assert _shifted(intensity_checks(repeats_of(values), below)) == ["c/r15"]
+
+
+def _repeat_value(medians):
+    """The documented repeat value: equal medians exactly; np.mean where finite, else exact."""
+    if min(medians) == max(medians):
+        return medians[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        direct = float(np.mean(medians))
+    return direct if math.isfinite(direct) else float(sum(map(Fraction, medians)) / len(medians))
+
+
+def test_mixed_sign_multi_image_repeats_with_cancellation_match_the_exact_rule():
+    rng = random.Random(20261209)
+    huge = [BIG, -BIG, 1e308, -1e308]
+    small = [0.0, -0.0, M, -M, 3 * M, 32 * M, A, -A, TINY, 3 * TINY, 1e-300, -1e-300]
+    for _ in range(150):
+        groups = []
+        for _ in range(rng.randint(4, 9)):
+            if rng.random() < 0.4:  # cancelling huge medians around a small remainder
+                pair = rng.choice(huge)
+                group = [pair, -pair] * rng.randint(1, 2) + [rng.choice(small)]
+                rng.shuffle(group)
+            else:
+                group = [rng.choice(small) for _ in range(rng.randint(1, 3))]
+            groups.append(group)
+        values = [_repeat_value(g) for g in groups]
+        issues = intensity_checks(_repeats_of_images(groups))
+        want = [f"c/r{j:02d}" for j, v in enumerate(values) if _exact_beyond(v, values)]
+        assert _shifted(issues) == want, groups

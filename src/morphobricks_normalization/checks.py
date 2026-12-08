@@ -261,10 +261,9 @@ def _repeat_values(
 ) -> dict[str, tuple[float, int]]:
     """Return each repeat's mean of its image medians in ``channel`` and its image count.
 
-    Repeats without the channel are left out. Equal medians give that median exactly: the
-    mean's rounding (``np.mean([0.1] * 3)`` is 0.10000000000000002) would make repeats of equal
-    images differ by their image counts (L39). A mean past the float64 range is inf, which
-    :func:`_repeat_shifts` reports as not assessable, never judges.
+    Repeats without the channel are left out. Equal medians give that median exactly, not their
+    rounded mean (``np.mean([0.1] * 3)`` is 0.10000000000000002; L39). Finite medians give a finite
+    mean (:func:`.mean`, ca B1); an inf median inf or NaN: not assessable (:func:`_repeat_shifts`).
     """
     values: dict[str, tuple[float, int]] = {}
     for repeat, members in repeats.items():
@@ -328,9 +327,10 @@ def _repeat_shifts(
                     )
                 )
             stands_out = np.isfinite(gaps) & (distances > settings.outlier_limit)
+            below_normal = needs_exact(deviation, partial(np.asarray, array), NORMAL_CONSISTENCY)
             for (repeat, (value, n)), flagged in zip(values.items(), stands_out, strict=True):
-                exact = None  # a deviation below float64's normal range: judged exactly (bz B1)
-                if needs_exact(deviation) and math.isfinite(abs(value - typical)):
+                exact = None  # a deviation below float64's normal range: judged exactly (bz, ca)
+                if below_normal and math.isfinite(abs(value - typical)):
                     exact = exact_comparison(
                         value, array, settings.outlier_limit, NORMAL_CONSISTENCY
                     )
@@ -538,7 +538,7 @@ def _beyond(
         distance = gap / deviation
     if not (math.isfinite(deviation) and math.isfinite(gap)):
         return _OVERFLOW  # a scale or difference past float64 (L39): said, never silent
-    if needs_exact(deviation):
+    if needs_exact(deviation, others, NORMAL_CONSISTENCY):
         exact = exact_comparison(value, others(), limit, NORMAL_CONSISTENCY)
         found = _Beyond(reference, deviation, exact.distance, exact.from_sd, exact.deviation_text)
         return found if exact.beyond else None

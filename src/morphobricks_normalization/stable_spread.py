@@ -13,6 +13,7 @@ says when float64 cannot hold it, and :func:`exact_comparison` judges it in rati
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import NamedTuple
@@ -51,18 +52,19 @@ def medians_without(values: np.ndarray, left_out: np.ndarray) -> np.ndarray:
 
 
 def mean(values: list[float]) -> float:
-    """``np.mean`` of ``values``; of finite values whose sum overflows, scaled down and back.
+    """``np.mean`` of ``values``; of finite values whose sum overflows, their exact mean rounded.
 
     The mean of finite values lies between their minimum and maximum, so it is finite, while
-    ``np.mean([1e308, 1.1e308])`` is inf (ChatGPT bz B1). There the values are divided by a power
-    of two at least twice their count (exact but for values that become subnormal, far below the
-    largest), averaged and multiplied back. Any other input gives ``np.mean``'s result.
+    ``np.mean([1e308, 1.1e308])`` is inf (ChatGPT bz B1). There the values are summed exactly as
+    fractions, divided by their count and rounded once to float64 (round half to even), so a
+    representable mean is never lost: ``[M, M, -M, -M, 32 * 2**-1074]`` (M the largest float64)
+    has the mean ``6 * 2**-1074``, where scaling the values down first rounded it to 0 (ChatGPT
+    ca B1). Wherever ``np.mean``'s result is finite, or a value is not, it is that result.
     """
     mean = float(np.mean(values))
     if math.isfinite(mean) or not all(math.isfinite(v) for v in values):
         return mean
-    shift = math.frexp(len(values))[1] + 1
-    return math.ldexp(float(np.mean(np.ldexp(values, -shift))), shift)
+    return float(sum(map(Fraction, values)) / len(values))
 
 
 # The robust SD of values not all equal that float64 cannot give (an SD rounded to 0, or a MAD
@@ -81,13 +83,27 @@ class Exact(NamedTuple):
     from_sd: bool
 
 
-def needs_exact(deviation: float) -> bool:
-    """Whether a robust deviation of values not all equal is below float64's normal range.
+def needs_exact(deviation: float, values: Callable[[], np.ndarray], consistency: float) -> bool:
+    """Whether the robust deviation of ``values`` (not all equal) is below float64's normal range.
 
     There float64 holds it with fewer significant bits, or rounds it to 0 (:data:`LOST`), so
-    the comparison is judged by :func:`exact_comparison` instead (review of #140, bz B1).
+    the comparison is judged by :func:`exact_comparison` instead (review of #140, bz B1). The
+    float64 ``deviation`` decides for itself below 2**-1022 and from 2 * 2**-1022 up. Between, its
+    rounding (of the median, the MAD, the product by ``consistency`` or the SD) may have carried
+    an exact deviation just below 2**-1022 up to it (ChatGPT ca B2), so the exact deviation of
+    ``values()`` decides; ``values`` is called only there, so ordinary inputs never pay for it.
     """
-    return deviation == LOST or 0 < deviation < _TINY
+    if deviation == LOST or 0 < deviation < _TINY:
+        return True
+    if not deviation < 2 * _TINY:  # float64's error near 2**-1022 is far below 2**-1022
+        return False
+    exact = sorted(Fraction(float(v)) for v in values())
+    centre = _exact_median(exact)
+    mad = _exact_median(sorted(abs(x - centre) for x in exact))
+    if mad > 0:
+        return Fraction(float(consistency)) * mad < _TINY
+    average = sum(exact) / len(exact)
+    return sum((x - average) ** 2 for x in exact) / (len(exact) - 1) < Fraction(_TINY) ** 2
 
 
 def mad_lost(values: np.ndarray, centre: float) -> bool:

@@ -146,11 +146,11 @@ value and what to do. Nothing is repaired silently.
   -5e-324, 1e-300]`) no longer falls back to the SD. A seeded fuzz against the exact rule finds no
   difference in that range. Outside that range nothing changes. A repeat's mean of finite image
   medians whose float64 sum overflows (1e308 and 1.1e308) is the exact mean rounded once to
-  float64, and judged, no longer an "overflow" note. ChatGPT ca B1 (owner sign-off needed): the
+  float64, and judged, no longer an "overflow" note. ChatGPT ca B1 (owner sign-off 8 December 2026): the
   first version of that fallback scaled the medians down by a power of two and could round a
   representable mean to 0 (medians `[M, M, -M, -M, 32 × 5e-324]`, M the largest float64, mean
   `6 × 5e-324`), so fifteen repeats at 0 beside it gave a false "zero spread" note; that repeat
-  is now flagged at its 4 SDs. ChatGPT ca B2 (owner sign-off needed): a robust deviation whose
+  is now flagged at its 4 SDs. ChatGPT ca B2 (owner sign-off 8 December 2026): a robust deviation whose
   exact value is just below 2**-1022 but which float64 rounds up to 2**-1022 (MAD
   `3037631787648292 × 5e-324`) skipped the exact judgement, so a repeat or image exactly 3T away
   (T = 2**-1022), beyond the limit by the exact rule, was not flagged; a float64 deviation in

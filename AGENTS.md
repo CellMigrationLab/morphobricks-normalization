@@ -113,6 +113,8 @@ src/morphobricks_normalization/
                     Z and T pooled, from plane_histograms.csv rows (Milestone 4)
   checks.py         IntensityCheckSettings, intensity_checks: the four intensity warnings;
                     unchecked_channels: channels without finite pixels
+  stable_spread.py  the checks' median and sample SD scaled by powers of two, so a finite
+                    spread never rounds to 0 or inf (ChatGPT bt B1)
   parameter_checks.py  finite offsets, positive scales and whole channel indices that
                     NormalizationParameters and Parameters check when made; the scope
                     from_columns checks against the settings

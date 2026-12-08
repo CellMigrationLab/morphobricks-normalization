@@ -147,6 +147,30 @@ def designed() -> Iterator[tuple]:
     )
     medians = [-1.7e308, 1.7e308, 0.0, 0.0, 0.0, 0.0]
     yield "image-spread-overflow", {("c", "r0"): [constant(v) for v in medians]}, "", False
+    # ChatGPT bt B1: tiny non-zero spreads, one overflowing gap among judged repeats, equal huge
+    # values.
+    tiny_spread = [0.0] * 15 + [1e-200]
+    yield (
+        "repeat-tiny-spread",
+        {("c", f"r{k:02d}"): [constant(v)] for k, v in enumerate(tiny_spread)},
+        "",
+        False,
+    )
+    medians = [0.0] * 15 + [1e-200, 1e-199]
+    yield "image-tiny-spread", {("c", "r0"): [constant(v) for v in medians]}, "", False
+    mixed = [-1e308, -1.0000001e308, -1.0000002e308, -0.9999999e308, -0.9999998e308]
+    mixed += [-0.99999e308, 1.7e308]
+    yield (
+        "repeat-gap-overflow-beside-a-shift",
+        {("c", f"r{k}"): [constant(v)] for k, v in enumerate(mixed)},
+        "",
+        False,
+    )
+    for n in (4, 6):
+        equal = {("c", f"r{k}"): [constant(1e308)] for k in range(n)}
+        yield f"equal-huge-repeats/{n}", equal, "", False
+    medians = [1e308] * 4 + [1.0]
+    yield "image-among-equal-huge", {("c", "r0"): [constant(v) for v in medians]}, "", False
 
 
 def random_designs(rng: np.random.Generator) -> Iterator[tuple[str, Design, str, bool]]:

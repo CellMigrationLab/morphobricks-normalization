@@ -167,3 +167,76 @@ def test_a_total_past_2_53_keeps_an_exact_tie_at_the_median():
     assert 2**53 < whole[0] * n_a + whole[1] * n_b < 2**63
     weighted = WeightedHistogram(parts, weights)
     assert weighted.percentile(50) == weighted.median == 10.0
+
+
+def _counted(value, count):
+    """A pooled histogram of ``count`` pixels at one uint8 ``value``, without the pixels."""
+    histogram = PlaneHistogram(
+        np.dtype(np.uint8), 1, value, value, np.array([count], np.int64), count, count, value, value
+    )
+    return PooledHistogram([histogram])
+
+
+@pytest.mark.parametrize(
+    "n_a, n_b",
+    [
+        (2**25 - 1, 2**25 + 1),  # total 2 * (2**50 - 1): below 2**53, float64 holds it exactly
+        (2**26 - 1, 2**26 + 1),  # total 2 * (2**52 - 1): just below 2**53
+        (2**27 - 1, 2**27 + 1),  # the bp review's case: total 2**55 - 2, float64 rounds it to 2**55
+        (2**31 - 1, 2**31 + 1),  # total 2 * (2**62 - 1): the last int64 octave
+    ],
+)
+def test_two_equal_condition_masses_tie_exactly_at_the_median(n_a, n_b):
+    # L37 (bp B1): coprime pixel counts give whole weights k = L / n, so each condition weighs L
+    # and the total is 2L. The median's rank is L exactly: the first value. One more unit of q
+    # (the next float64 above 50) asks for a rank past L: the second value.
+    weights = [Fraction(n_b, n_a), Fraction(n_b, n_b)]
+    weighted = WeightedHistogram([_counted(0, n_a), _counted(1, n_b)], weights)
+    whole, _ = whole_weights(weights)
+    total = whole[0] * n_a + whole[1] * n_b
+    assert total == 2 * n_a * n_b
+    assert weighted.percentile(50) == weighted.median == 0.0
+    above = float(np.nextafter(50.0, 100.0))
+    assert math.ceil(Fraction(above / 100) * total) > total // 2
+    if total > 2**53:  # past float64's exact integers the rank is the exact product
+        assert weighted.percentile(above) == 1.0
+    assert weighted.percentile(float(np.nextafter(50.0, 0.0))) == 0.0
+
+
+@pytest.mark.parametrize(
+    "weight",
+    [
+        # positive, but its float64 is 0: it would vanish from the mean
+        pytest.param(Fraction(1, 10**400), id="fraction-float-zero"),
+        # past float64's range: float() overflows
+        pytest.param(Fraction(10**400), id="fraction-overflow"),
+        pytest.param(10**400, id="int-overflow"),
+        pytest.param(Fraction(-1, 3), id="negative"),
+        pytest.param(0, id="zero"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="inf"),
+    ],
+)
+def test_a_weight_whose_float_is_zero_or_not_finite_is_refused(weight):
+    # Owner decision 40 (L37): the mean and spread use each weight's float64, so a weight whose
+    # float64 is 0 or not finite is refused with a message, never a bare OverflowError.
+    with pytest.raises(ValueError, match="Weights must be positive and finite"):
+        WeightedHistogram([_counted(0, 4), _counted(1, 4)], [weight, 1])
+
+
+@pytest.mark.parametrize("weight", [Fraction(10**300), 1e300])
+def test_weights_whose_weighted_count_passes_float64_are_refused(weight):
+    # Each weight is finite, but 10**10 pixels times 1e300 is not: the mean and spread would be
+    # NaN. Refused (decision 40, L37) rather than returned as NaN.
+    with pytest.raises(ValueError, match="weighted pixel count is past float64's range"):
+        WeightedHistogram([_counted(0, 10**10), _counted(1, 4)], [weight, 1])
+
+
+def test_the_smallest_and_largest_float_weights_are_still_accepted():
+    # The refusal is at float64's limits, not before them: a subnormal float weight and a large
+    # one that keeps the weighted count finite are kept (their statistics are well defined).
+    tiny = WeightedHistogram([_counted(0, 4), _counted(1, 4)], [Fraction(5e-324), 1])
+    assert tiny.median == 1.0
+    assert tiny.mean == 1.0
+    large = WeightedHistogram([_counted(0, 4), _counted(1, 4)], [Fraction(1e300), 1])
+    assert large.median == 0.0

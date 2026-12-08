@@ -387,9 +387,30 @@ def make_plane_id(source_relative_path: str, *, z: int | None = 0, t: int | None
     writing their own. Both coordinates are always written; None (an axis the image does
     not have) is written as 0, so a 2D image's identifier is ``"<path>::z=0,t=0"``.
     A plane holds every channel, so the identifier has no channel coordinate.
+
+    Raises
+    ------
+    ValueError
+        For what :func:`parse_plane_id` would refuse to read back (L42): a path that is not
+        non-empty text, or a coordinate that is not None or a whole number of at least 0
+        (``z=-1``, ``z=True``, ``z=2.0``).
     """
+    for name, value in (("z", z), ("t", t)):
+        whole = isinstance(value, int | np.integer) and not isinstance(value, bool | np.bool_)
+        if value is not None and not (whole and value >= 0):
+            raise ValueError(
+                f"Plane of {source_relative_path!r}: {name}={value!r} is not a plane coordinate. "
+                f"Give {name} as a whole number of at least 0 (the plane's index along that "
+                "axis), or None for an axis the image does not have."
+            )
+    if not isinstance(source_relative_path, str) or not source_relative_path:
+        kind = "text" if not isinstance(source_relative_path, str) else "non-empty text"
+        raise ValueError(
+            f"A plane_id needs the image's path relative to the experiment folder: its "
+            f"source_relative_path must be {kind}; got {source_relative_path!r}."
+        )
     coords = ",".join(
-        f"{name}={0 if value is None else value}" for name, value in (("z", z), ("t", t))
+        f"{name}={0 if value is None else int(value)}" for name, value in (("z", z), ("t", t))
     )
     return f"{source_relative_path}::{coords}"
 
@@ -397,8 +418,8 @@ def make_plane_id(source_relative_path: str, *, z: int | None = 0, t: int | None
 def parse_plane_id(plane_id: str) -> tuple[str, int, int]:
     """Return ``(source_relative_path, z, t)`` of a :func:`make_plane_id` identifier.
 
-    The inverse of :func:`make_plane_id` (issue #122): ``make_plane_id(*parsed)`` gives
-    ``plane_id`` back, and nothing else is read. The path is everything before the last
+    The inverse of :func:`make_plane_id` (issue #122): ``make_plane_id(path, z=z, t=t)``
+    gives ``plane_id`` back, and nothing else is read. The path is everything before the last
     ``::z=<z>,t=<t>``; ``z`` and ``t`` are whole numbers written without a sign or leading
     zero. An axis the image does not have was written as 0 and is read as 0.
 

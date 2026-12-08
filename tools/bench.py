@@ -17,7 +17,9 @@ CPU count, so two runs can be compared:
 Timings are of one process on one machine and are advisory: compare a base and a change
 on the same machine, one after the other (``PYTHONPATH=<base>/src python tools/bench.py``,
 then the change), never against numbers from another machine. A speed-up only counts when
-the outputs are identical (``tools/dump_outputs.py``).
+the outputs are identical: every case prints (and ``--json`` records) a SHA-256 of its output
+(:func:`output_digest`), to compare between the two runs, and ``tools/dump_outputs.py``
+compares every output field.
 
 Usage::
 
@@ -34,6 +36,8 @@ environment, to FILE.
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import hashlib
 import json
 import os
 import platform
@@ -58,6 +62,7 @@ from morphobricks_normalization import (
     PooledHistogram,
     compute_block_histogram,
     compute_plane_histogram,
+    content_sha256,
     fit,
     image_summaries,
     intensity_checks,
@@ -294,6 +299,12 @@ def fit_cases(quick: bool, rng: np.random.Generator) -> Iterator[Case]:
         for scope in ("fov", "biological_repeat"):
             settings = NormalizationSettings(method=method, scope=scope)
             yield "fit", f"{method} {scope} {count} images", _fit(rows, settings)
+    # Float planes after the uint16 ones (their inputs stay as they were): fit reads each
+    # pooled histogram's float bound, computed exactly since L38.
+    rows = records(count, "float32", rng)
+    for scope in ("fov", "biological_repeat"):
+        settings = NormalizationSettings(method="percentile", scope=scope)
+        yield "fit", f"percentile {scope} {count} float32 images", _fit(rows, settings)
 
 
 def _fit(rows: list[PlaneRecord], settings: NormalizationSettings) -> Callable[[], object]:
@@ -355,6 +366,49 @@ def table_cases(quick: bool, rng: np.random.Generator, folder: Path) -> Iterator
 def _write(rows: list[PlaneRecord], path: Path) -> Callable[[], object]:
     """Return a call writing ``rows`` to ``path``."""
     return lambda: write_plane_histograms(rows, path, channel_ids=CHANNELS)
+
+
+def output_digest(value: object) -> str:
+    """Return a SHA-256 of a case's output, so that two runs can be checked for equal outputs.
+
+    Dataclasses by their fields, floats by their bits (:meth:`float.hex`), arrays by their type,
+    shape and bytes, a written table by its ``content_sha256``; derived properties (such as
+    ``max_representative_error``) are not read, so the digest is of what the call computed.
+    """
+    digest = hashlib.sha256()
+    for part in _output_parts(value):
+        digest.update(part.encode() + b"\n")
+    return digest.hexdigest()
+
+
+def _output_parts(value: object) -> Iterator[str]:
+    """Yield the bit-exact text of ``value``'s parts (:func:`output_digest`)."""
+    if isinstance(value, float | np.floating):
+        yield float(value).hex()
+    elif isinstance(value, np.ndarray):
+        yield f"{value.dtype.str}{value.shape}"
+        if value.dtype == object:
+            for item in value.ravel():
+                yield from _output_parts(item)
+        else:
+            yield hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest()
+    elif isinstance(value, Path):
+        yield content_sha256(value)
+    elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+        yield type(value).__name__
+        for field in dataclasses.fields(value):
+            yield field.name
+            yield from _output_parts(getattr(value, field.name))
+    elif isinstance(value, list | tuple):
+        yield f"{type(value).__name__}[{len(value)}]"
+        for item in value:
+            yield from _output_parts(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield repr(key)
+            yield from _output_parts(item)
+    else:
+        yield repr(value)
 
 
 def timed(call: Callable[[], object], repeat: int, budget: float) -> list[float]:
@@ -499,7 +553,7 @@ def main(argv: list[str] | None = None) -> int:
     env = environment(args)
     for key, value in env.items():
         print(f"# {key}: {value}")
-    print(f"{'group':10} {'case':44} {'best ms':>10} {'median ms':>10} {'runs':>4}")
+    print(f"{'group':10} {'case':44} {'best ms':>10} {'median ms':>10} {'runs':>4} output")
     results = []
     with tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
@@ -508,8 +562,12 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             times = timed(call, args.repeat, args.budget)
             best, median = min(times) * 1e3, statistics.median(times) * 1e3
-            print(f"{group:10} {name:44} {best:10.2f} {median:10.2f} {len(times):4}", flush=True)
-            results.append({"group": group, "case": name, "seconds": times})
+            output = output_digest(call())  # what the timed call gives (L40), after the timing
+            print(
+                f"{group:10} {name:44} {best:10.2f} {median:10.2f} {len(times):4} {output[:12]}",
+                flush=True,
+            )
+            results.append({"group": group, "case": name, "seconds": times, "output": output})
     if args.json:
         args.json.write_text(json.dumps({"environment": env, "results": results}, indent=1))
     return 0

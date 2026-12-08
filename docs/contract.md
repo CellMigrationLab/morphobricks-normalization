@@ -148,12 +148,16 @@ and ±infinity are ignored.
   robust limits that coincide: every pixel between them has that value.
 - No finite pixels: `lo`, `hi` blank; all counts 0.
 - Representative value: the bin midpoint `lo + (i + 0.5)·width`.
-- Bound: every pixel is within `width / 2` of its representative. `max_representative_error`
-  is `(hi/2 − lo/2) / n` where the bins' arithmetic halves the range exactly (far from both
-  float64 limits). Elsewhere (a subnormal limit, or a range below `n·2**-1000`) the halving
-  rounds and the centres can lie a float step from the midpoints, so the bound is the exact
-  largest distance from a float64 of a reachable bin to that bin's representative, rounded up
-  (#129; two bins over `[-6, -4]·5e-324` give 5e-324, not 0).
+- Bound: every pixel is within about `width / 2` of its representative.
+  `max_representative_error` is the exact largest distance from a float64 of a reachable bin
+  (its first and last float64) to that bin's representative, rounded up to the next float64:
+  the smallest float64 that bounds every pixel (owner decision 38, L38). The representatives
+  are rounded, so this can exceed `width / 2` by the representative's rounding (`[1, 2]` with
+  3 bins: the first representative `1.1666666666666667` lies more than `1/6` above `1`, and
+  the bound is `0.16666666666666674`). Up to v0.10.0 ordinary ranges took `(hi/2 − lo/2) / n`,
+  a few float steps below the true distance on most ranges, and only subnormal limits or a
+  range below `n·2**-1000` took the exact distance (#129; two bins over `[-6, -4]·5e-324` give
+  5e-324, not 0).
 - Ultra-narrow ranges (#86): when `[lo, hi]` holds fewer representable floats than bins
   (`[0, 5e-324]` with 4 bins), bins that no value can fall in may share a representative
   (`0, 0, 5e-324, 5e-324`); they stay empty and the bin count is not reduced. Every bin that
@@ -301,9 +305,11 @@ pixels keeps its extrema as limits; a 512 × 512 plane has 26 pixels in each tai
 - Min-max parameters use the exact extrema (`pixel_min`, `pixel_max`).
 - `max_representative_error` is the larger of the bins' bound and, for each non-empty tail,
   the larger distance from the tail's mean to its two ends (`max(mean − pixel_min,
-  lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). For
-  integer planes this distance is computed exactly and rounded up to a float64 at every
-  magnitude (#129; below `2**51` the float64 subtraction could be half a step low). It is
+  lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). This
+  distance is computed exactly and rounded up to a float64 at every magnitude, for integer
+  planes since #129 (below `2**51` the float64 subtraction could be half a step low) and for
+  float planes since L38 (the subtraction rounded low on most tails); a distance past the
+  float64 range is `inf`, never a false finite bound. It is
   positive whenever a tail is not empty, so `normalization_exact` is false and `fit` gives
   `approximate_parameters`.
 - Without tails, every statistic is computed as before, bit for bit (a version-3 table and
@@ -643,9 +649,30 @@ an unusable conversion request when planning, before it reads an image:
   above 50 refused (`custom_od` below).
 
 It raises the exceptions `to_scalar` raises for these inputs, with the same messages, and
-returns `None` when the request is usable. The types and messages are those of v0.6.0 except for
-the two safety fixes of PR #98 (a polarizer that is not a `str`; masked content nested in object
-arrays or sequences), which v0.6.0 accepted or refused later with another message. `to_scalar` runs the same code first, so there is one
+returns `None` when the request is usable. The types and messages are those of v0.6.0 except
+where a later version changed what is accepted:
+
+- the two safety fixes of PR #98 (a polarizer that is not a `str`; masked content nested in
+  object arrays or sequences), which v0.6.0 accepted or refused later with another message;
+- since v0.11.0 (#129), a stain vector with a negative component is refused, with its own
+  message. v0.6.0 accepted one, so a fully negated vector flipped the sign of the map; the
+  v0.6.0 parity case "collinear opposite sign" (a vector and its negation) is now refused as a
+  negative vector, not as collinear (`REFUSED_SINCE_129` in
+  `tests/test_stain_check_options.py`). This concerns the *declared or estimated stain vectors*
+  only: a pixel brighter than the white has a negative optical density, which is kept (never
+  clamped) and counted in `above_white_fraction`, and negative concentrations are kept too
+  (`negative_fraction`);
+- since v0.11.0 (#129), a white below `FLOOR` (1) is refused with its own message (v0.6.0
+  accepted one above 0, and a subnormal white gave a non-finite map); the message of v0.6.0's
+  `(0, 255]` refusal is kept;
+- since v0.11.0 (#129), the norm of a stain vector is taken after an exact power-of-two
+  division, so a vector with very large finite components (1e300, 1e308) is accepted with the
+  unit vector of the same direction. Before, the squared norm overflowed and the request failed
+  with NumPy's `LinAlgError` ("SVD did not converge"; v0.10.0, 1e300 and 1e308). A vector that
+  was accepted keeps its unit vector bit for bit (20,000 random positive vectors of scales
+  1e-5 to 1e149, v0.10.0 against v0.11.0).
+
+`to_scalar` runs the same code first, so there is one
 implementation: an argument error is reported before any pixel or `axes` check, and only the
 pixels and `axes` are checked after it. `check_options` needs NumPy only, whatever the preset.
 
@@ -1143,7 +1170,7 @@ indices of its non-zero bins and their counts in two list columns, and the table
 | `z`, `t` | `int64` | Zero-based plane coordinates, always written; 0 for an axis the image does not have (preprocessing contract §2). Whole numbers 0 or above. |
 | `condition`, `biological_repeat`, `technical_repeat` | `string` | Folder labels; `single` when absent. |
 | `source_relative_path` | `string` | Path relative to the experiment root, `/`-separated. |
-| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). The one encoding of a plane as text: `records.make_plane_id(path, z=, t=)` writes it (an absent axis as 0) and `records.parse_plane_id(plane_id) -> (path, z, t)` reads it back exactly, refusing any other text (issue #122); other bricks call them rather than writing their own. Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
+| `plane_id` | `string` | `source_relative_path::z=…,t=…`, always with both coordinates (`control/img.tif::z=0,t=0` for a 2D image). The one encoding of a plane as text: `records.make_plane_id(path, z=, t=)` writes it (an absent axis as 0) and `records.parse_plane_id(plane_id) -> (path, z, t)` reads it back exactly, refusing any other text (issue #122); `make_plane_id` refuses what `parse_plane_id` would refuse to read back (an empty path, a coordinate that is not None or a whole number of at least 0: `z=-1`, `z=True`, `z=2.0`; L42); other bricks call them rather than writing their own. Row key: unique in a table, and in the rows given to `scope_groups`, `fit` and `image_summaries`. |
 | `dtype` | `string` | NumPy dtype name, e.g. `uint16`; the same for every channel. |
 | `bit_depth` | `int64` | Storage bits of the dtype (8, 16, 32, 64). |
 | `channel_count` | `int64` | Number of channels of the source image, the length of `channels`. |
@@ -1298,9 +1325,18 @@ with the limits below (N51), stored by the calling brick with `to_dict()` and re
 `from_dict()`; None uses the defaults. A robust deviation is `MAD × 1.482602218505602` of the
 values compared with, around their median (`numpy.median`), and the standard deviation (`ddof=1`)
 of the same values where that MAD is 0 (the detector rule below; issue #22, owner decision of 6
-December 2026). Where the standard deviation is 0 too (every value compared with is the same),
-no scale is invented: the comparison is said not assessable (below), never skipped in silence
-and never fired. Where the MAD is above 0 the outlier check is bit for bit what it was.
+December 2026). Where every value compared with is exactly the same, the robust deviation is 0
+before the standard deviation is taken (L39): NumPy's standard deviation of 0.1 repeated 3, 6 or
+7 times is about 1.5e-17 (its mean rounds), a scale that would judge rounding. Then no scale is
+invented: the comparison is said not assessable (below), never skipped in silence and never
+fired. A robust deviation, or a difference from the median, past the float64 range (or NaN) is
+said not assessable too (overflow, L39), never dropped. A distance that is only the ratio of a
+finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
+and is flagged, as it always was. Where the MAD is above 0 and the values are finite, the
+outlier check is bit for bit what it was, except where a difference of two finite values
+itself passes float64 (which is said, not judged). A
+repeat's images whose medians are all exactly equal give the repeat that value exactly, not their
+rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).
 
 | Code | Fires when | Setting, default |
 |---|---|---|
@@ -1315,8 +1351,8 @@ never left silent, so that no warning is not read as a check passed (owner decis
 
 | Code | Said when | Where |
 |---|---|---|
-| `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have the same value (MAD and SD 0, issue #22); `items` lists such images | One per condition, biological repeat, channel and statistic |
-| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has the same value (zero spread, issue #22); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
+| `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have exactly the same value (zero spread, issue #22, L39), or their spread or the image's distance from their median is past the float64 range (overflow, L39); `items` lists such images | One per condition, biological repeat, channel, statistic and reason |
+| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has exactly the same value (zero spread, issue #22, L39), or a repeat's value, their spread or a repeat's distance from their median is past the float64 range (overflow, L39); `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>` | One per condition and channel |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
 The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of

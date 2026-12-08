@@ -266,3 +266,95 @@ def test_repeat_values_past_the_float64_range_are_said_not_assessable():
     notes = [i for i in issues if i.code == "repeat_shift_not_assessable"]
     assert [i.items for i in notes] == [tuple(f"c/r{k}" for k in range(5))]
     assert "(overflow)" in notes[0].message
+
+
+# L39 (bp B3): exact constants and non-finite distances are said, never judged by rounding.
+
+
+def _repeats_with_images(counts, value, condition="c"):
+    """Repeat ``r<k>`` holds ``counts[k]`` directly built images, each of median ``value``."""
+    return [
+        replace(
+            direct_summary(f"r{k:02d}/img{i}.tif", 1),
+            biological_repeat=f"r{k:02d}",
+            condition=condition,
+            median=(value,),
+        )
+        for k, count in enumerate(counts)
+        for i in range(count)
+    ]
+
+
+def test_equal_image_medians_in_repeats_of_different_sizes_are_one_value():
+    # np.mean([0.1] * 3) is 0.10000000000000002, one float step from 0.1: with 16 repeats the
+    # SD of fifteen 0.1 and that one value made the three-image repeat 3.87 "robust deviations"
+    # away, a shift that is only rounding. Equal medians give that median exactly: zero spread.
+    issues = intensity_checks(_repeats_with_images([3] + [2] * 15, 0.1))
+    assert warnings_of(issues) == []
+    (note,) = issues
+    assert note.code == "repeat_shift_not_assessable" and "(zero spread)" in note.message
+    assert "all have the value 0.1 " in note.message
+
+
+@pytest.mark.parametrize("n", [6, 7, 12, 13])
+def test_exactly_equal_repeat_values_are_zero_spread_whatever_their_number(n):
+    # np.std([0.1] * n, ddof=1) is about 1.5e-17 for these n (a rounded mean), not 0: before
+    # L39 the check judged them against that rounding and said nothing. Exactly equal values
+    # have no spread; the note says so.
+    issues = intensity_checks(repeats_of([0.1] * n))
+    (note,) = issues
+    assert note.code == "repeat_shift_not_assessable" and "(zero spread)" in note.message
+
+
+def test_an_image_among_exactly_equal_others_is_not_judged_by_rounding():
+    # Six other images at 0.1 have an SD of 1.5e-17 from rounding; an image at 0.2 was
+    # "6.6e15 robust deviations" away. Its others are one value: not assessable, said.
+    summaries = [
+        replace(direct_summary(f"img{i}.tif", 1), median=(0.1,), p_high=(5.0,)) for i in range(6)
+    ]
+    summaries.append(replace(direct_summary("img6.tif", 1), median=(0.2,), p_high=(5.0,)))
+    issues = intensity_checks(summaries)
+    assert warnings_of(issues) == []
+    notes = [
+        i
+        for i in issues
+        if i.code == "image_outlier_not_assessable" and "in their median intensity" in i.message
+    ]
+    assert [n.items for n in notes] == [("img6.tif",)]
+    assert "(zero spread)" in notes[0].message
+
+
+def test_a_repeat_distance_past_float64_is_said_not_judged():
+    # The robust deviation is finite, but 1.7e308 - (-1e308) is not: the distance is inf.
+    values = [-1e308, -1.0000001e308, -1.0000002e308, -0.9999999e308, 1.7e308]
+    issues = intensity_checks(repeats_of(values))
+    assert warnings_of(issues) == []
+    (note,) = issues
+    assert note.code == "repeat_shift_not_assessable" and "(overflow)" in note.message
+
+
+def test_a_repeat_far_beyond_a_subnormal_deviation_is_flagged_not_unassessable():
+    # The difference and the deviation are finite and the deviation is above 0, but their ratio
+    # overflows to inf: the repeat is beyond the limit (as on main), not "not assessable".
+    tiny = 5e-324
+    values = [tiny, -tiny, tiny, -tiny, tiny, -tiny, 1.0]
+    issues = intensity_checks(repeats_of(values))
+    assert [i.code for i in issues] == ["repeat_intensity_shift"]
+    assert "inf robust deviations" in issues[0].message
+
+
+def test_an_image_deviation_past_float64_is_said_not_silent():
+    # The others' MAD is 0 and their SD overflows to inf: up to L39 every distance became 0 and
+    # nothing was said. Now each such image is named in a note.
+    medians = [-1.7e308, 1.7e308, 0.0, 0.0, 0.0, 0.0]
+    summaries = [
+        replace(direct_summary(f"img{i}.tif", 1), median=(m,), p_high=(5.0,))
+        for i, m in enumerate(medians)
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no RuntimeWarning from NumPy either
+        issues = intensity_checks(summaries)
+    notes = [i for i in issues if i.code == "image_outlier_not_assessable"]
+    assert any("(overflow)" in n.message for n in notes)
+    named = {item for n in notes if "(overflow)" in n.message for item in n.items}
+    assert named >= {"img2.tif", "img3.tif", "img4.tif", "img5.tif"}

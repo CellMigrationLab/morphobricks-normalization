@@ -30,6 +30,41 @@ def is_exact_weight(weight: object) -> bool:
     return isinstance(weight, Rational) and not isinstance(weight, bool | np.bool_)
 
 
+def check_weights(weights: Sequence[float | Rational], pixel_counts: Sequence[int]) -> None:
+    """Refuse a weight that is not positive, or whose float64 is 0 or not finite.
+
+    The mean and standard deviation weigh each part by the weight's float64, the order
+    statistics by the exact weight (#128): a positive Fraction whose float64 is 0 would count
+    in the percentiles but vanish from the mean, and one past float64's range has no mean at all
+    (owner decision 40, L37). Both are refused rather than rescaled, and so are weights whose
+    weighted pixel count passes float64's range (the moments would be NaN).
+    """
+    for weight in weights:
+        value = _float_weight(weight)
+        if not weight > 0 or not (math.isfinite(value) and value > 0):
+            raise ValueError(
+                "Weights must be positive and finite, and each weight's float64 must be "
+                f"positive and finite too (the mean and spread use it); got {weight!r} among "
+                f"{len(weights)} weights. Rescale the weights so that each lies within float64's "
+                "range (above 0, at most about 1.8e308)."
+            )
+    # Python floats overflow to inf without a NumPy warning; every weighted count is at most
+    # this sum, so a finite sum keeps the weights, tails and moments finite.
+    if not math.isfinite(sum(n * float(w) for n, w in zip(pixel_counts, weights, strict=True))):
+        raise ValueError(
+            f"The weighted pixel count is past float64's range (weights {list(weights)}), so "
+            "the mean and spread cannot be computed. Rescale the weights to smaller values."
+        )
+
+
+def _float_weight(weight: float | Rational) -> float:
+    """Return ``weight`` as the float64 the mean and spread use; ``inf`` past its range."""
+    try:
+        return float(weight)
+    except OverflowError:  # a Fraction or integer past float64's range (decision 40, L37)
+        return math.inf
+
+
 def whole_weights(weights: Sequence[Rational]) -> tuple[list[int], Fraction]:
     """Return ``(k, scale)``, ``weights[i] = k[i] * scale`` with ``k`` whole numbers of gcd 1.
 

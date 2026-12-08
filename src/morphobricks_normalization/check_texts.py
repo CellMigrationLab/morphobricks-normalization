@@ -45,6 +45,26 @@ SPREAD_ACTION = (
 
 def zero_spread_images(where: tuple[str, str, str, str, int], paths: list[str]) -> Issue:
     """Return the note naming the images whose others in the group all have one value."""
+    return _unassessed_images(
+        where,
+        paths,
+        "(zero spread): for each, the other images all have the same value (median absolute "
+        "deviation and standard deviation both 0), so there is no spread to measure a distance in.",
+    )
+
+
+def overflowing_images(where: tuple[str, str, str, str, int], paths: list[str]) -> Issue:
+    """Return the note naming the images whose distance or others' spread overflow (L39)."""
+    return _unassessed_images(
+        where,
+        paths,
+        "(overflow): for each, the spread of the other images' values, or its distance from their "
+        "median, exceeds the largest float64, so no distance can be measured.",
+    )
+
+
+def _unassessed_images(where: tuple[str, str, str, str, int], paths: list[str], why: str) -> Issue:
+    """Return an ``image_outlier_not_assessable`` note naming ``paths``, for the reason ``why``."""
     condition, repeat, channel, name, n = where
     k = len(paths)
     return Issue(
@@ -52,9 +72,7 @@ def zero_spread_images(where: tuple[str, str, str, str, int], paths: list[str]) 
         IMAGE_OUTLIER_NOT_ASSESSABLE,
         f"Condition '{condition}', biological repeat '{repeat}', channel {channel}: whether "
         f"{k} of its {n} images {'is an outlier' if k == 1 else 'are outliers'} in their {name} "
-        "cannot be assessed (zero spread): for each, the other images all have the same value "
-        "(median absolute deviation and standard deviation both 0), so there is no spread to "
-        "measure a distance in.",
+        f"cannot be assessed {why}",
         items=tuple(paths),
         action=ZEROSPREAD_ACTION,
         channel=channel,
@@ -84,8 +102,8 @@ def overflowing_repeats(condition: str, channel: str, repeats: list[str]) -> Iss
         REPEAT_SHIFT_NOT_ASSESSABLE,
         f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
         f"cannot be assessed (overflow): for the {len(repeats)} biological repeats with this "
-        "channel, the mean of a repeat's image medians or the spread of those means exceeds the "
-        "largest float64, so no deviation can be measured.",
+        "channel, the mean of a repeat's image medians, the spread of those means or a repeat's "
+        "distance from their median exceeds the largest float64, so no deviation can be measured.",
         items=tuple(f"{condition}/{repeat}" for repeat in repeats),
         action=ZEROSPREAD_ACTION,
         channel=channel,

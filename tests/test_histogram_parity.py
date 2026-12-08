@@ -11,14 +11,18 @@ Python one, are tested directly below.
 import bisect
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import histogram_parity_cases
+from bound_l38_cases import bits, float_histograms, identity
 from histogram_parity_cases import BASE_COMMIT, outputs, planes, variants
 from morphobricks_normalization import compute_plane_histogram, integer_bins
 from morphobricks_normalization import histogram as histogram_module
+from morphobricks_normalization.dtypes import is_integer
 from morphobricks_normalization.histogram import PlaneHistogram
 from morphobricks_normalization.integer_bins import (
     EXACT_FLOAT_TOTAL,
@@ -32,7 +36,24 @@ from morphobricks_normalization.integer_bins import (
 )
 
 V070 = json.loads((Path(__file__).parent / "data" / "histogram_v070_parity.json").read_text())
+L38 = json.loads((Path(__file__).parent / "data" / "bound_l38_before_after.json").read_text())
+MOVED = {row["identity"]: (row["before"], row["after"]) for row in L38["changed"]}
 PLANES = list(planes())
+
+
+def _restore_moved_bound(histogram, seen=None):
+    """Return v0.7.0's bound where L38 moved it to the recorded value, else the bound itself."""
+    bound = histogram.max_representative_error
+    if is_integer(histogram.dtype):
+        return bound
+    key = identity(histogram)
+    if key not in MOVED:
+        return bound
+    before, after = MOVED[key]
+    assert bits(bound) == after, f"{key}: the bound is not the one recorded for L38"
+    if seen is not None:
+        seen.add(key)
+    return struct.unpack("<d", bytes.fromhex(before))[0]
 
 
 def _digest(plane, bin_counts):
@@ -62,8 +83,21 @@ def test_the_table_is_v070s_and_covers_every_plane():
 @pytest.mark.parametrize(
     ("label", "plane", "bin_counts"), PLANES, ids=[label for label, _, _ in PLANES]
 )
-def test_every_output_is_bitwise_v070s(label, plane, bin_counts):
+def test_every_output_is_bitwise_v070s(monkeypatch, label, plane, bin_counts):
+    # Every field but the float bounds L38 moved on purpose, each pinned to its recorded value.
+    monkeypatch.setattr(histogram_parity_cases, "RESTORE_BOUND", _restore_moved_bound)
     assert _digest(plane, bin_counts) == V070["planes"][label]
+
+
+def test_every_recorded_l38_bound_is_reached_and_only_rises():
+    # Owner decision 38: the record lists every moved bound of these planes, and each one only
+    # rose (the old half-width was below the true distance), never fell.
+    seen = set()
+    for histogram in float_histograms():
+        _restore_moved_bound(histogram, seen)
+    assert seen == set(MOVED)
+    assert L38["changed"] and all(row["steps"] > 0 for row in L38["changed"])
+    assert L38["float_histograms"] == len({identity(h) for h in float_histograms()})
 
 
 # Integer planes, with the bin counts for which the Python path is quick.

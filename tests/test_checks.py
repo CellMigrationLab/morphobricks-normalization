@@ -405,3 +405,14 @@ def test_leave_one_out_equals_comparing_each_image_with_the_others(seed: int) ->
             checks._compare(v, values[:i] + values[i + 1 :], limit) for i, v in enumerate(values)
         ]
         assert repr(checks._leave_one_out(values, limit)) == repr(direct)
+
+
+def test_a_distance_that_overflows_with_a_finite_deviation_is_beyond_the_limit() -> None:
+    # |value - reference| and the deviation are finite, the deviation is above 0, but their
+    # ratio is inf: the value is beyond the limit, as it was on main, not "not assessable".
+    tiny = 5e-324
+    values = [0, 0, 0, tiny, -tiny, tiny, -tiny, 1.0]
+    last = checks._leave_one_out(values, 3.5)[-1]
+    assert isinstance(last, checks._Beyond) and last.distance == float("inf")
+    # A difference past float64 is still not assessable.
+    assert checks._beyond(1.7e308, -1.7e308, 1.0, False, 3.5) == checks._OVERFLOW

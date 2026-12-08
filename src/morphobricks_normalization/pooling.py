@@ -44,6 +44,7 @@ from .integrity import INT64_MAX
 from .records import PlaneRecord
 from .sums import weighted_sum
 from .weighted_ranks import (
+    check_weights,
     is_exact_weight,
     linear_from_ranks,
     rank_index,
@@ -320,7 +321,9 @@ class WeightedHistogram(_HistogramStatistics):
         channel.
     weights
         One positive, finite weight per part: floats, or whole numbers and
-        :class:`fractions.Fraction` objects for exact order statistics.
+        :class:`fractions.Fraction` objects for exact order statistics. A weight
+        whose float64 is 0 or not finite, or weights whose weighted pixel count
+        passes float64's range, are refused (owner decision 40).
 
     Notes
     -----
@@ -341,8 +344,7 @@ class WeightedHistogram(_HistogramStatistics):
     def __init__(self, parts: Sequence[PooledHistogram], weights: Sequence[float | Fraction]):
         if len(parts) == 0 or len(parts) != len(weights):
             raise ValueError("Expected one weight for each of at least one pooled histogram.")
-        if not all(np.isfinite(float(w)) and w > 0 for w in weights):
-            raise ValueError(f"Weights must be positive and finite; got {list(weights)}.")
+        check_weights(weights, [part.pixel_count for part in parts])
         self.n_planes = sum(part.n_planes for part in parts)
         self.n_excluded_planes = sum(part.n_excluded_planes for part in parts)
         self.pixel_count = sum(part.pixel_count for part in parts)

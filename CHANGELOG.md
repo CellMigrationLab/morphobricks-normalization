@@ -93,7 +93,9 @@ value and what to do. Nothing is repaired silently.
   (`repr` of the float), for `PooledHistogram`, `WeightedHistogram` (exact and float weights),
   the robust-range limits and per-plane order statistics. float64's `q / 100 * N` rounded past a
   whole number at some ties, and NumPy's `inverted_cdf` does too: `q = 7`, `N = 100` gave rank 8
-  (now 7); `q = 99.9`, `N` a multiple of 1000 gave rank `N` (now `N − N/1000`). The default
+  (now 7); `q = 99.9`, `N` a multiple of 1000 gave rank `N − N/1000 + 1` (now `N − N/1000`;
+  on a 1000 × 1000 uint16 image the scale moves by at most one grey level, owner sign-off 8 December 2026).
+  A `q` is read as the shortest decimal of its float: `np.float32(99.9)` is 99.9000015258789, not 99.9. The default
   percentiles 1 and 99.8, the median and the robust range's 0.01 and 99.99 never hit such a tie
   up to 2·10⁷ values; 99.9 of
   `DEFAULT_PERCENTILES` (pooled summaries) and user-chosen percentiles such as 7 can.

@@ -221,7 +221,7 @@ tail's mean and its count.
 |---|---|---|
 | min, max | Smallest `pixel_min`, largest `pixel_max` | Exact |
 | mean, std | Count-weighted mean and population std (÷N) of representatives; tails count with their centred moments (count, mean, std, §1.4). The weighted sums are correctly rounded sums of the products (`math.fsum`), so they never depend on the CPU thread count or BLAS library (#67). When the squares overflow float64 although every value is finite (`[-1e200, 1e200]`), the std is computed with the values divided by a power of two, exactly, so a finite spread is never reported as infinite (#33) | Exact for exact histograms; otherwise very close (errors cancel) |
-| percentile q | Smallest representative with cumulative count ≥ `max(1, ceil(q · N / 100))`, computed in exact integer arithmetic with `q` the declared decimal (the shortest decimal of the float, so `7.0` is 7 and `99.9` is 999/10; ChatGPT bt B2). This is numpy `inverted_cdf` except where NumPy's float64 product `q/100 · N` rounds past a whole number: `q = 7`, `N = 100` (NumPy rank 8, here 7) or `q = 99.9`, `N = 1000` (NumPy 1000, here 999) | Within the group's largest per-plane bound |
+| percentile q | Smallest representative with cumulative count ≥ `max(1, ceil(q · N / 100))`, computed in exact integer arithmetic with `q` the declared decimal (the shortest decimal of the float, so `7.0` is 7 and `99.9` is 999/10; ChatGPT bt B2). This is numpy `inverted_cdf` except where NumPy's float64 product `q/100 · N` rounds past a whole number: `q = 7`, `N = 100` (NumPy rank 8, here 7) or `q = 99.9`, `N = 1000` (NumPy 1000, here 999). `q` is promoted to float64 first (`np.float32(99.9)` is 99.9000015258789). A one-rank difference moves the value to the adjacent order statistic: the change is the difference between those two order statistics, unbounded in general (ChatGPT bz B2) | Within the group's largest per-plane bound |
 | median | 50th percentile | As percentiles |
 | MAD | Median of \|representative − median\| | Within twice the bound |
 
@@ -1344,8 +1344,14 @@ deviation past the float64 range (or NaN) is said not assessable for the whole c
 (overflow, L39); a difference from the median past float64 makes only that image or repeat not
 assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
-and is flagged, as it always was. Where NumPy's median, MAD and SD are finite and do not
-underflow, the outlier check is bit for bit what it was, except where a difference of two finite
+and is flagged, as it always was. Values not all equal whose robust deviation is below the
+smallest normal float64 (2**-1022), where float64 rounds it to 0 or to a few multiples of
+2**-1074, are never "zero spread": each image or repeat whose distance in that deviation is finite
+is said not assessable ("spread below float64 precision"; ChatGPT bz B1), and one whose ratio
+overflows is flagged as above. A repeat's mean of finite image medians whose float64 sum overflows
+is computed on the medians divided by a power of two at least twice their count, then multiplied
+back, so it is finite. Where NumPy's median, MAD and SD are finite and do not
+underflow (in intermediates or the result), the outlier check is bit for bit what it was, except where a difference of two finite
 values itself passes float64 (which is said, not judged). A
 repeat's images whose medians are all exactly equal give the repeat that value exactly, not their
 rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).

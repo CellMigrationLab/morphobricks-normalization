@@ -44,6 +44,8 @@ SATURATION_UNKNOWN_ACTION = (
     "types, planes whose range of values fits in the bin count, with the min-max range), or "
     "check the image's pixels at the type's maximum directly."
 )
+# The smallest normal float64, 2**-1022, as the notes write it.
+_TINY_TEXT = "2.22507e-308"
 SPREAD_ACTION = (
     "Check whether the channel is empty or the image is blank. Exclude the image, or normalize "
     "it at the biological-repeat scope, which pools it with the other images of its repeat."
@@ -67,6 +69,18 @@ def overflowing_images(where: tuple[str, str, str, str, int], paths: list[str]) 
         paths,
         "(overflow): for each, the spread of the other images' values, or its distance from their "
         "median, exceeds the largest float64, so no distance can be measured.",
+    )
+
+
+def imprecise_spread_images(where: tuple[str, str, str, str, int], paths: list[str]) -> Issue:
+    """Return the note naming the images whose others' non-zero spread float64 cannot hold."""
+    return _unassessed_images(
+        where,
+        paths,
+        "(spread below float64 precision): for each, the other images' values are not all "
+        f"equal, but their robust deviation is below the smallest normal float64 ({_TINY_TEXT}), "
+        "where float64 rounds it to 0 or to a few multiples of 4.94066e-324, so no distance can "
+        "be measured in it.",
     )
 
 
@@ -170,6 +184,28 @@ def overflowing_repeat_gaps(
         f"{'its value' if k == 1 else 'their values'} (the mean of the image medians) from "
         f"{typical}, the median of the repeats' values, exceeds the largest float64, so it "
         "cannot be measured in robust deviations. The other repeats are judged.",
+        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
+        action=ZEROSPREAD_ACTION,
+        channel=channel,
+    )
+
+
+def imprecise_spread_repeats(condition: str, channel: str, repeats: list[str], n: int) -> Issue:
+    """Return the note naming the repeats whose distance a non-zero subnormal spread cannot give.
+
+    The repeats' values are not all equal (ChatGPT bz B1): never the zero-spread note.
+    """
+    k = len(repeats)
+    others = "" if k == n else " The other repeats are judged."
+    return Issue(
+        INFO,
+        REPEAT_SHIFT_NOT_ASSESSABLE,
+        f"Condition '{condition}', channel {channel}: whether {k} of its {n} biological repeats "
+        f"{'is' if k == 1 else 'are'} shifted cannot be assessed (spread below float64 "
+        "precision): the repeats' values (the mean of their image medians) are not all equal, "
+        f"but their robust deviation is below the smallest normal float64 ({_TINY_TEXT}), where "
+        "float64 rounds it to 0 or to a few multiples of 4.94066e-324, so no distance can be "
+        f"measured in it.{others}",
         items=tuple(f"{condition}/{repeat}" for repeat in repeats),
         action=ZEROSPREAD_ACTION,
         channel=channel,

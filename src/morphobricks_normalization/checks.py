@@ -63,6 +63,8 @@ from .check_texts import (
     SPREAD_ACTION,
     UNASSESSED_ACTION,
     few_repeats,
+    imprecise_spread_images,
+    imprecise_spread_repeats,
     number_text,
     ordinal,
     overflowing_images,
@@ -85,9 +87,10 @@ from .issues import (
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
+from .stable_spread import IMPRECISE, LOST, below_precision, mean
 from .stable_spread import median as _median
 from .stable_spread import medians_without as _medians_without
-from .summaries import ImageSummary, IncompatibleSummariesError
+from .summaries import ImageSummary, check_same_percentiles
 
 # Fewest biological repeats with a channel among which a shifted repeat is looked for: with fewer,
 # one of the two others sets the spread. MorphoCoverage's INFLUENCE_MIN_FIELDS (commit 3173588,
@@ -121,7 +124,7 @@ def intensity_checks(
     """
     settings = IntensityCheckSettings() if settings is None else settings
     summaries = sorted(summaries, key=_order)
-    _check_same_percentiles(summaries)
+    check_same_percentiles(summaries)
     outliers, outlier_notes = _image_outliers(summaries, settings)
     shifts, shift_notes = _repeat_shifts(summaries, settings)
     return [
@@ -200,7 +203,11 @@ def _image_outliers(
                     continue
                 values = [value for _, value in present]
                 where = (condition, repeat, channel, name, len(values))
-                unassessed: dict[str, list[str]] = {_ZERO_SPREAD: [], _OVERFLOW: []}
+                unassessed: dict[str, list[str]] = {
+                    _ZERO_SPREAD: [],
+                    _OVERFLOW: [],
+                    IMPRECISE: [],
+                }
                 for (summary, value), comparison in zip(
                     present, _leave_one_out(values, settings.outlier_limit), strict=True
                 ):
@@ -213,6 +220,8 @@ def _image_outliers(
                     notes.append(zero_spread_images(where, unassessed[_ZERO_SPREAD]))
                 if unassessed[_OVERFLOW]:
                     notes.append(overflowing_images(where, unassessed[_OVERFLOW]))
+                if unassessed[IMPRECISE]:
+                    notes.append(imprecise_spread_images(where, unassessed[IMPRECISE]))
     # Within a group, every finding of one image together, channel by channel.
     keys = {s.source_relative_path: i for i, s in enumerate(summaries)}
     found.sort(key=lambda item: (keys[item[0][0]], *item[0][1:]))
@@ -267,7 +276,7 @@ def _repeat_values(
             values[repeat] = (float(medians[0]), len(medians))
         elif medians:
             with np.errstate(over="ignore"):
-                values[repeat] = (float(np.mean(medians)), len(medians))
+                values[repeat] = (mean(medians), len(medians))
     return values
 
 
@@ -309,9 +318,17 @@ def _repeat_shifts(
                 notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
                 continue
             typical = _median(array)
-            with np.errstate(over="ignore"):
+            with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
                 gaps = np.abs(array - typical)
                 distances = gaps / deviation
+            imprecise = [
+                r
+                for r, gap in zip(values, gaps, strict=True)
+                if np.isfinite(gap) and below_precision(deviation, float(gap))
+            ]
+            if imprecise:  # values not all equal, a spread float64 cannot hold: not "zero" (bz)
+                notes.append(imprecise_spread_repeats(condition, channel, imprecise, len(values)))
+                distances[[r in imprecise for r in values]] = 0.0
             # A difference past float64 makes only that repeat not assessable; the others are
             # judged (ChatGPT bt B1). An overflowing ratio of a finite gap is still flagged.
             unassessable = [r for r, gap in zip(values, gaps, strict=True) if not np.isfinite(gap)]
@@ -435,7 +452,8 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     MorphoCoverage's rule takes the SD of the rounded mean. The median and MAD of finite values
     are recomputed on the values divided by 4 (exact) where float64 would overflow
     (:func:`_median`), and the SD is computed on the values scaled by a power of two
-    (:func:`_sample_sd`), so a tiny or huge finite spread is never 0 or infinite by rounding.
+    (:func:`_sample_sd`), so a tiny or huge finite spread is never 0 or infinite by rounding. An
+    SD that float64 still rounds to 0 (of [0] * 15 + [2**-1074]) is ``LOST`` (ChatGPT bz B1).
     """
     values = np.asarray(values, dtype=np.float64)
     if values.size < 2 or values.min() == values.max():
@@ -452,7 +470,8 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     deviation = NORMAL_CONSISTENCY * mad
     if deviation > 0:
         return deviation, False
-    return _sample_sd(values), True
+    sd = _sample_sd(values)
+    return (LOST if sd == 0 else sd), True  # values not all equal: never 0 (ChatGPT bz B1)
 
 
 def _sample_sd(values: np.ndarray) -> float:
@@ -512,6 +531,8 @@ def _beyond(
         distance = gap / deviation
     if not (math.isfinite(deviation) and math.isfinite(gap)):
         return _OVERFLOW  # a scale or difference past float64 (L39): said, never silent
+    if below_precision(deviation, gap):
+        return IMPRECISE  # a non-zero spread float64 cannot hold (ChatGPT bz B1): never "zero"
     return _Beyond(reference, deviation, distance, from_sd) if distance > limit else None
 
 
@@ -567,24 +588,6 @@ def _value(summary: ImageSummary, statistic: str, channel: str) -> float | None:
     if channel not in summary.channels:
         return None
     return getattr(summary, statistic)[summary.channels.index(channel)]
-
-
-def _check_same_percentiles(summaries: list[ImageSummary]) -> None:
-    """Refuse summaries computed with different percentile definitions (issue #55)."""
-    by_definition: dict[tuple[float, float], list[str]] = {}
-    for s in summaries:
-        by_definition.setdefault(tuple(s.percentile), []).append(s.source_relative_path)
-    if len(by_definition) > 1:
-        parts = []
-        for (low, high), names in sorted(by_definition.items()):
-            shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-            parts.append(f"percentiles ({low:g}, {high:g}): {shown}")
-        raise IncompatibleSummariesError(
-            f"These images have summaries with different percentile definitions "
-            f"({'; '.join(parts)}). Values at different percentiles are different measurements and "
-            "cannot be compared. Summarize every "
-            "image with one percentile pair, with image_summaries(records, percentile=...)."
-        )
 
 
 def _order(summary: ImageSummary) -> tuple[str, ...]:

@@ -137,14 +137,25 @@ value and what to do. Nothing is repaired silently.
   one). ChatGPT bz B1 (owner sign-off 8 December 2026): where the robust deviation of values not all
   equal is below the smallest normal float64 (2**-1022), and float64 holds it with fewer
   significant bits or rounds it to 0, the comparison is judged exactly, in rational arithmetic
-  (exact median, MAD × 1.482602218505602, or the SD compared squared), never refused and never
-  "zero spread". Fifteen repeats at 0 and one at 5e-324 gave the false note "all have the value
+  (exact median, MAD × 1.482602218505602, or the SD compared squared). Such a below-normal
+  deviation is never refused as not assessable and never "zero spread"; a robust deviation or a
+  gap from the median that passes float64's range is still said not assessable ("overflow"), as
+  before. Fifteen repeats at 0 and one at 5e-324 gave the false note "all have the value
   0"; the last repeat is now flagged at its exact 4 SDs. A MAD of one 5e-324 step was rounded
   by float64 to a distance of 10 instead of 6.74; a MAD that float64 rounds to 0 (`[-0.0, -0.0,
   -5e-324, 1e-300]`) no longer falls back to the SD. A seeded fuzz against the exact rule finds no
   difference in that range. Outside that range nothing changes. A repeat's mean of finite image
-  medians whose float64 sum overflows (1e308 and 1.1e308) is computed by power-of-two scaling and
-  judged, no longer an "overflow" note.
+  medians whose float64 sum overflows (1e308 and 1.1e308) is the exact mean rounded once to
+  float64, and judged, no longer an "overflow" note. ChatGPT ca B1 (owner sign-off 8 December 2026): the
+  first version of that fallback scaled the medians down by a power of two and could round a
+  representable mean to 0 (medians `[M, M, -M, -M, 32 × 5e-324]`, M the largest float64, mean
+  `6 × 5e-324`), so fifteen repeats at 0 beside it gave a false "zero spread" note; that repeat
+  is now flagged at its 4 SDs. ChatGPT ca B2 (owner sign-off 8 December 2026): a robust deviation whose
+  exact value is just below 2**-1022 but which float64 rounds up to 2**-1022 (MAD
+  `3037631787648292 × 5e-324`) skipped the exact judgement, so a repeat or image exactly 3T away
+  (T = 2**-1022), beyond the limit by the exact rule, was not flagged; a float64 deviation in
+  `[2**-1022, 2**-1021)` is now checked against the exact deviation, and judged exactly where
+  that is below 2**-1022. Deviations of 2**-1021 and more are untouched, bit for bit.
 - **Saturation that cannot be assessed is said (#112).** An integer image whose saturated
   fraction is blank, because the dtype maximum shares a bin or tail with lower values, gets one
   `saturation_not_assessable` note (new severity `"info"`, `issues.INFO`). The info notes come

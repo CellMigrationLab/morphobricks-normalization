@@ -209,6 +209,37 @@ def _subnormal_spread_edges() -> Iterator[tuple]:
     for j, v in enumerate([1.0500001e308, 1.0499999e308, 1.0500002e308], start=1):
         means["c", f"r{j}"] = [constant(v)]
     yield "repeat-mean-sum-overflow", means, "", False
+    yield from _ca_edges()
+
+
+def _ca_edges() -> Iterator[tuple]:
+    """ChatGPT ca B1, B2: a cancelling mean of huge medians, a deviation rounded up to 2**-1022."""
+    m, big, tiny = 5e-324, sys.float_info.max, 2.2250738585072014e-308  # 2**-1074, max, 2**-1022
+    means = {("c", f"r{j:02d}"): [constant(0.0)] for j in range(15)}
+    means["c", "r15"] = [constant(v) for v in (big, big, -big, -big, 32 * m)]
+    yield "repeat-mean-cancelling-huge-medians", means, "", False
+    a = 3037631787648292 * m  # 1.482602218505602 * a is just below 2**-1022, rounded up to it
+    values = [-a, -a, -a, 0.0, a, a, 3 * tiny]
+    yield (
+        "repeat-deviation-rounded-up-to-normal",
+        {("c", f"r{j:02d}"): [constant(v)] for j, v in enumerate(values)},
+        "",
+        False,
+    )
+    medians = [-a, -a, -a, 0.0, a, a, a, 3 * tiny]
+    yield (
+        "image-deviation-rounded-up-to-normal",
+        {("c", "r0"): [constant(v) for v in medians]},
+        "",
+        False,
+    )
+    values = [-0.0, -0.0, -m, 1e-300]  # re-review of #140: a MAD that float64 rounds to 0
+    yield (
+        "repeat-mad-rounded-to-zero",
+        {("c", f"r{j:02d}"): [constant(v)] for j, v in enumerate(values)},
+        "",
+        False,
+    )
 
 
 def random_designs(rng: np.random.Generator) -> Iterator[tuple[str, Design, str, bool]]:

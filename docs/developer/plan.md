@@ -227,7 +227,7 @@ imports and works without it.
 
 ## 10. Milestones
 
-- **Milestone 0 — Contract:** `docs/contract.md`. *Done (October 2026); revised for the
+- **Milestone 0 — Contract:** `docs/advanced/contract.md`. *Done (October 2026); revised for the
   simplified design together with this plan.*
 - **Milestone 1 — Move existing code:** histogram, bin-count, record, CSV, pooling and
   normalization code moved from `morphobricks_preprocessing` commit `fd923c9` unchanged.

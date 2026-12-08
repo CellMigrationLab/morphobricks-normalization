@@ -9,11 +9,12 @@ between bricks.
 
 - **morphobricks-preprocessing** runs this library over a dataset to write
   `plane_histograms.parquet` and to show the intensity checks in its notebook.
-
+- **CellPatcher** reads the statistics and normalizes patches with this library.
 
 The library has no widgets, notebooks or folder walking: it receives pixel arrays,
 statistics and settings, and returns statistics, parameters, warnings and normalized arrays.
 It never modifies source images. Image correction (flat-field, background, illumination) is
+out of scope for now.
 
 ### Methods and scopes
 

@@ -3,7 +3,7 @@
 #
 # normalization is a library: it ships no console script, no entry point and no notebook, so its only
 # route is the Python API and there is no wrapper (no "ui" layer). The "what" and "edge_rules" of each
-# entry are the function's own docstring; docs/contract.md is the full reference. A new formula, edge
+# entry are the function's own docstring; docs/advanced/contract.md is the full reference. A new formula, edge
 # rule or constant is added here, with its home, before it is used anywhere else.
 
 [brick]
@@ -315,3 +315,14 @@ display_calls = []
 
 [notebooks]
 timeout = 600
+
+# --- D1/D2: documentation (MorphoBricks-Spec ADR 0016) ----------------------------------------
+# normalization is a library with no notebooks/ folder: both lists are empty and the entry guide
+# states that no user-facing notebook is available. No other repository links into a section of
+# the README or docs/usage.md, so no anchor is protected. `adopted = true` (and the CI step) wait
+# for a clean audit (decision 99): D1 needs the README's real-data application figure (S8), which
+# the owner supplies.
+
+[documentation]
+user_notebooks = []
+other_notebooks = []

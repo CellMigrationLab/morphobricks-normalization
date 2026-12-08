@@ -5,6 +5,8 @@ normalization methods for fluorescence and RGB microscopy images, the statistics
 need, intensity checks on those statistics, and the file format that carries statistics
 between bricks.
 
+## What it does
+
 - **morphobricks-preprocessing** runs this library over a dataset to write
   `plane_histograms.parquet` and to show the intensity checks in its notebook.
 - **CellPatcher** reads the statistics and normalizes patches with this library.
@@ -14,7 +16,7 @@ statistics and settings, and returns statistics, parameters, warnings and normal
 It never modifies source images. Image correction (flat-field, background, illumination) is
 out of scope for now.
 
-## Methods and scopes
+### Methods and scopes
 
 | Image type | Methods |
 |---|---|
@@ -34,100 +36,68 @@ equalisation or histogram matching against a reference time point (contract §3.
 These are the scope words every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011). The old
 word `image` is still read, as `fov`, with a `DeprecationWarning`, and is never written.
 
-## Settings
+## What can you use it for?
 
-The settings, their defaults, units and help are declared once, in the package's
-`defaults.toml` (MorphoBricks-Spec ADR 0011). Load them, modify them, then run, with the same
-functions every MorphoBricks brick exposes:
+Use it to make intensities comparable before a measurement depends on them: between the images
+of one biological repeat, between biological repeats prepared and imaged on different days, or
+within one image or patch. The scope decides which differences are removed and which are kept:
+with the default `biological_repeat` scope, intensity differences between biological repeats
+are removed and differences between conditions within a repeat are kept. The intensity checks
+point at images or repeats that may have been stained or acquired differently, and the
+time-series helpers measure, and on request correct, the brightness trend of a time-lapse.
 
-```python
-from morphobricks_normalization import NormalizationSettings
-from morphobricks_normalization.settings import (
-    load_settings,
-    request_parameters,
-    save_settings,
-    update_settings,
-)
+## Supported inputs
 
-settings = load_settings()  # the defaults; or a .toml/.json file
-settings = update_settings(settings, {"common": {"method": "zscore", "scope": "fov"}})
-save_settings(settings, "normalization_settings.toml")  # the whole settings, next to results
-run = NormalizationSettings(**request_parameters(settings))
-```
+- Pixel arrays of fluorescence images (each channel separately) or RGB images (three 8- or
+  16-bit colour channels together), in the supported pixel types (`dtypes`).
+- The statistics file `plane_histograms.parquet`, schema version 6, written by
+  morphobricks-preprocessing; tables of versions 1 to 5 (`plane_histograms.csv`) are refused
+  and recomputed by running preprocessing again.
+- Settings: a settings file (TOML or JSON), a mapping, or `NormalizationSettings`.
+- Optionally, region masks (`regions.check_region`) and stain options (`stain`, the
+  `histology` extra).
 
-A settings file may keep only what it changes; an unknown key is refused, naming it:
+## What you get
 
-```toml
-settings_version = 1
+- Statistics: per-plane histograms with a robust range and a range check, and pooled group
+  statistics.
+- Normalization parameters per group (`fit`), as the `normalization_*` and
+  `Normalization_*_<channel ID>` columns (`to_columns`), and normalized float arrays
+  (`apply`); the input is never modified.
+- Warnings and intensity checks, returned as `Issue` objects: processing continues and the
+  calling brick reports them.
 
-[common]
-scope = "fov"
-```
+## Get started
 
-`NormalizationSettings.to_settings()` gives the mapping of existing settings for
-`save_settings`. `to_dict()` and `from_dict()` were removed in v0.10.0 (deprecated in v0.9.0);
-what `to_dict()` wrote stays readable by `load_settings`. Through MorphoFeature the same file
-gives the same parameters, through the same `request_parameters`.
+[Read the entry guide](docs/usage.md): it installs the package and fits normalization
+parameters from a preprocessing run's `plane_histograms.parquet` in Python. No user-facing
+notebook is available: the library is used from Python, by morphobricks-preprocessing and
+CellPatcher, and through MorphoFeature.
 
-## Status
+## Limitations
 
-Pre-alpha; the latest release is v0.11.0. The library offers:
+- Pre-alpha: interfaces and file formats may still change between releases.
+- Image correction (flat-field, background, illumination) is out of scope for now.
+- The `biological_repeat` scope removes intensity differences between biological repeats; use it
+  only when the biological repeats were prepared and acquired under the same circumstances, as
+  confirmed in the preprocessing brick.
+- Intensity checks are warnings, not verdicts: they never change a result.
+- Values left to measurement are marked provisional in the contract (`min_images`).
 
-- supported pixel types, bin counts and per-plane histograms (`dtypes`, `histogram`), with a robust range and a range check;
-- plane records, `plane_histograms.parquet` reading and writing, its content digest and pooling of group statistics (`records`, `parquet_io`, `pooling`): schema version 6 since v0.10.0, a Parquet table with the non-zero bins of each channel and their counts in two list columns (MorphoBricks-Spec ADR 0008; tables of versions 1 to 5, `plane_histograms.csv`, are refused and recomputed, see the CHANGELOG migration notes), channels named by canonical channel ID (ADR 0003);
-- settings, scopes, repeat groups and `fit`, with `Parameters` (`apply`, `to_columns`, `from_columns`), for fluorescence and RGB images;
-- per-image summaries and intensity checks, returned as `Issue` warnings;
-- since v0.6.0, image-to-scalar stain presets (`stain`: H&E, picrosirius red, trichrome, colour
-  projections and passthrough; optional extra `histology` for scikit-image; contract §3.4);
-  since v0.6.1, `stain.check_options` checks a request before any pixel is read;
-- since v0.7.0, the one region checker of every MorphoBricks brick (`regions.check_region`,
-  `RegionEstimate` for a white or stain vector over an empty region) and the shared
-  resolver-version refusal (`contracts.refuse_resolver_version`), MorphoBricks-Spec ADR 0005
-  (contract §3.5);
-- since v0.7.1, the optical-density helpers `optical_density.optical_density`,
-  `optical_density.check_white` and `scalar_inputs.rgb_yxc` are stable API (contract §3.6), and
-  the per-bin work of integer planes runs in NumPy int64 (same outputs, 1.3–1.5× faster);
-  every written float writes `-0.0` as `0.0` (#105);
-- since v0.8.0, the brightness of a time series (`time_series`: `frame_means`,
-  `brightness_trend` and the opt-in corrections `equalise_brightness` and `match_histograms`;
-  contract §3.7).
+## Documentation
 
-Release notes and migration notes are in [CHANGELOG.md](CHANGELOG.md).
-
-Example:
-
-```python
-from morphobricks_normalization import NormalizationSettings, check_settings, fit, scope_groups
-from morphobricks_normalization import group_name, read_plane_histograms
-
-settings = NormalizationSettings(pooling="pixels")  # scope biological_repeat, the default
-warnings = check_settings(settings, statistics_file=True)
-records = read_plane_histograms("plane_histograms.parquet")
-groups, group_warnings = scope_groups(records, settings, repeat_groups=None)
-for key, rows in groups.items():
-    parameters = fit(rows, settings, group=group_name(key))
-    columns = parameters.to_columns()  # normalization_* and Normalization_*_<channel ID> columns
-```
-
-## Installation
-
-```bash
-pip install "git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.11.0"
-```
-
-For development, from a clone:
-
-```bash
-pip install -e ".[dev]"
-python -m pytest
-```
-
-## Documents
+- [Entry guide](docs/usage.md): install, prepare your inputs, a first analysis, settings,
+  checks and troubleshooting.
+- [Advanced documentation](docs/advanced/README.md): the contract, the installation extras and
+  the status of each release.
+- [Developer documentation](docs/developer/README.md): the plan, the owner's decisions and the
+  archive.
+- Shared MorphoBricks documentation: not published yet.
 
 | Document | Content |
 |---|---|
-| [docs/plan.md](docs/plan.md) | Goals, milestones and the owner's decisions N1–N73 |
-| [docs/contract.md](docs/contract.md) | Rules other bricks rely on: methods, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
+| [docs/developer/plan.md](docs/developer/plan.md) | Goals, milestones and the owner's decisions N1–N73 |
+| [docs/advanced/contract.md](docs/advanced/contract.md) | Rules other bricks rely on: methods, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes and migration notes |
 | [AGENTS.md](AGENTS.md) | Rules for anyone changing this repository |
 

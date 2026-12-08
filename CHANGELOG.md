@@ -2,7 +2,21 @@
 
 Release notes and migration notes of `morphobricks-normalization`. Numbers are pull requests and
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
-The decisions are in [docs/plan.md](docs/plan.md) §12.
+The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
+
+## Unreleased
+
+### Documentation
+
+- **Two-level layout (MorphoBricks-Spec ADR 0016; decisions 97-100, 89).** The README has the
+  seven required sections (its Status moved to `docs/advanced/README.md#status`, its
+  installation to the new entry guide and `docs/advanced/installation.md`). The new entry guide
+  `docs/usage.md` installs `v0.11.0`, marked as the upcoming release, and its first analysis is
+  the README's former example, which `tests/test_usage.py` runs on a written table. Moved with
+  `git mv`: `docs/contract.md` to `docs/advanced/`, `docs/plan.md` and `docs/archive/` to
+  `docs/developer/`. The register lists the (empty) notebook lists in `[documentation]`; the
+  gates are not adopted yet (the README's application figure is to come). No code, setting,
+  default or output change.
 
 ## v0.11.0 (2026-12-08)
 

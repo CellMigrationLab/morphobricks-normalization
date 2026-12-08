@@ -2,7 +2,7 @@
 
 Release notes and migration notes of `morphobricks-normalization`. Numbers are pull requests and
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
-The decisions are in [docs/plan.md](docs/plan.md) §12.
+The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
 ## v0.11.0 (2026-12-08)
 

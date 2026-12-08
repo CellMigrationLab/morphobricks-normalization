@@ -126,8 +126,8 @@ python -m pytest
 
 | Document | Content |
 |---|---|
-| [docs/plan.md](docs/plan.md) | Goals, milestones and the owner's decisions N1–N73 |
-| [docs/contract.md](docs/contract.md) | Rules other bricks rely on: methods, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
+| [docs/developer/plan.md](docs/developer/plan.md) | Goals, milestones and the owner's decisions N1–N73 |
+| [docs/advanced/contract.md](docs/advanced/contract.md) | Rules other bricks rely on: methods, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes and migration notes |
 | [AGENTS.md](AGENTS.md) | Rules for anyone changing this repository |
 

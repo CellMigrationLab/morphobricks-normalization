@@ -3,7 +3,7 @@
 #
 # normalization is a library: it ships no console script, no entry point and no notebook, so its only
 # route is the Python API and there is no wrapper (no "ui" layer). The "what" and "edge_rules" of each
-# entry are the function's own docstring; docs/contract.md is the full reference. A new formula, edge
+# entry are the function's own docstring; docs/advanced/contract.md is the full reference. A new formula, edge
 # rule or constant is added here, with its home, before it is used anywhere else.
 
 [brick]

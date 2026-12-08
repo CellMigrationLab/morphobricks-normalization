@@ -1,11 +1,11 @@
 # Normalization Brick Contract
 
-> See also: [Plan](plan.md) · [Preprocessing follow-up](archive/followup_preprocessing.md) (done) ·
-> [CellPatcher follow-up](archive/followup_cellpatcher.md) (done)
+> See also: [Plan](../developer/plan.md) · [Preprocessing follow-up](../developer/archive/followup_preprocessing.md) (done) ·
+> [CellPatcher follow-up](../developer/archive/followup_cellpatcher.md) (done)
 
 This document fixes the rules other bricks can rely on: the methods, the scopes and repeat
 groups, the image types, the statistics file, the intensity checks, the parameter columns and
-the validation severities. It implements the decisions of the [plan](plan.md) (§12) as
+the validation severities. It implements the decisions of the [plan](../developer/plan.md) (§12) as
 simplified on 26 October 2026 (N29–N40), with channels in columns (N41–N47) and with the RGB details of Milestone 3 (N48–N49), the intensity-check interface of Milestone 4 (N50–N53) and the robust histogram range of Milestone 5 (N54–N60); it does not change any of them. The earlier contract
 with modality profiles, purpose rules, colour statistics and references is withdrawn.
 

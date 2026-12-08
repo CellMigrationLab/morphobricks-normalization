@@ -6,10 +6,10 @@ Read it, and the documents below, before changing anything.
 
 | File | What it fixes |
 |---|---|
-| `docs/plan.md` | Goals, methods, scopes, milestones, the owner's decisions N1–N73 (§12) and what is still to be measured (§13) |
-| `docs/contract.md` | Rules other bricks rely on: methods and formulas, interface, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
+| `docs/developer/plan.md` | Goals, methods, scopes, milestones, the owner's decisions N1–N73 (§12) and what is still to be measured (§13) |
+| `docs/advanced/contract.md` | Rules other bricks rely on: methods and formulas, interface, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
 | `CHANGELOG.md` | Release notes and migration notes |
-| `docs/archive/` | Historical record: the two done follow-ups for the calling bricks |
+| `docs/developer/archive/` | Historical record: the two done follow-ups for the calling bricks |
 
 ## 1. What the brick is
 
@@ -188,7 +188,7 @@ ADR 0008) without changing a histogram.
    bricks. The library never prints: errors are exceptions, warnings are returned to the
    caller. Technical details belong in the caller's log.
 6. **Contract first.** File formats, column names, method names and defaults are fixed in
-   `docs/contract.md`. Changing a file format needs a new `schema_version`; changing any
+   `docs/advanced/contract.md`. Changing a file format needs a new `schema_version`; changing any
    other rule needs the owner's approval, recorded in plan §12. Provisional defaults (plan
    §13) are marked as such and change only after measurement.
 7. **Parameters as numbers.** Parameters are numeric columns, never JSON; only the

@@ -147,8 +147,11 @@ def designed() -> Iterator[tuple]:
     )
     medians = [-1.7e308, 1.7e308, 0.0, 0.0, 0.0, 0.0]
     yield "image-spread-overflow", {("c", "r0"): [constant(v) for v in medians]}, "", False
-    # ChatGPT bt B1: tiny non-zero spreads, one overflowing gap among judged repeats, equal huge
-    # values.
+    yield from _stable_spread_edges()
+
+
+def _stable_spread_edges() -> Iterator[tuple]:
+    """ChatGPT bt B1: tiny spreads, an overflowing gap beside a shift, equal huge values."""
     tiny_spread = [0.0] * 15 + [1e-200]
     yield (
         "repeat-tiny-spread",

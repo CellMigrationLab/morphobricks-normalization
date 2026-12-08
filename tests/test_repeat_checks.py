@@ -411,8 +411,8 @@ def test_an_image_among_exactly_equal_huge_others_is_zero_spread():
 
 
 def test_sample_sd_is_numpy_bit_for_bit_on_ordinary_values():
+    from morphobricks_normalization.checks import _sample_sd
     from morphobricks_normalization.stable_spread import median as _median
-    from morphobricks_normalization.stable_spread import sample_sd as _sample_sd
 
     rng = np.random.default_rng(20261208)
     for _ in range(2000):

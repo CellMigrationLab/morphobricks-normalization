@@ -87,7 +87,6 @@ from .issues import (
 from .normalization import NORMAL_CONSISTENCY
 from .stable_spread import median as _median
 from .stable_spread import medians_without as _medians_without
-from .stable_spread import sample_sd as _sample_sd
 from .summaries import ImageSummary, IncompatibleSummariesError
 
 # Fewest biological repeats with a channel among which a shifted repeat is looked for: with fewer,
@@ -454,6 +453,25 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     if deviation > 0:
         return deviation, False
     return _sample_sd(values), True
+
+
+def _sample_sd(values: np.ndarray) -> float:
+    """Return the sample SD (``ddof=1``) of values not all equal, without underflow or overflow.
+
+    The values are scaled by the power of two that brings the largest magnitude into
+    ``[0.5, 1)`` (exact), ``np.std`` is taken and scaled back: ``np.std`` of
+    ``[0] * 15 + [1e-200]`` squares its deviations to 0, while the SD is 2.5e-201. Where
+    ``np.std`` neither underflows nor overflows the result is its bits exactly (scaling by a
+    power of two commutes with every step). Not all finite: ``np.std`` as it is (not a number).
+    An SD past float64 is inf.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    with np.errstate(over="ignore", invalid="ignore"):
+        if not np.isfinite(values).all():
+            return float(np.std(values, ddof=1))
+        exponent = math.frexp(float(np.max(np.abs(values))))[1]
+        scaled = np.ldexp(values, -exponent)
+        return float(np.ldexp(np.std(scaled, ddof=1), exponent))
 
 
 # A comparison whose robust deviation is 0: every value compared with is the same (issue #22).

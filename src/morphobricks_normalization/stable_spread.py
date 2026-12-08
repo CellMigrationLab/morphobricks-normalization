@@ -65,7 +65,8 @@ def mean(values: list[float]) -> float:
     return math.ldexp(float(np.mean(np.ldexp(values, -shift))), shift)
 
 
-# The robust SD of values not all equal whose SD float64 rounds to 0: never a real deviation.
+# The robust SD of values not all equal that float64 cannot give (an SD rounded to 0, or a MAD
+# of 0 that is only rounding): never a real deviation; judged by :func:`exact_comparison`.
 LOST = -1.0
 # The smallest normal float64 (2**-1022); below it float64 holds fewer significant bits.
 _TINY = float(np.finfo(np.float64).tiny)
@@ -87,6 +88,18 @@ def needs_exact(deviation: float) -> bool:
     the comparison is judged by :func:`exact_comparison` instead (review of #140, bz B1).
     """
     return deviation == LOST or 0 < deviation < _TINY
+
+
+def mad_lost(values: np.ndarray, centre: float) -> bool:
+    """Whether a float64 MAD of 0 around ``centre`` may be rounding of an exact MAD above 0.
+
+    A MAD of 0 is exact unless a non-zero absolute deviation lies below 2 * 2**-1022: there the
+    median's average of two deviations (``(0 + 2**-1074) / 2``) or the median of subnormal values
+    rounds, e.g. ``[-0.0, -0.0, -2**-1074, 1e-300]`` (review of #140). Ordinary values never are.
+    """
+    with np.errstate(over="ignore", invalid="ignore"):
+        gaps = np.abs(np.asarray(values, dtype=np.float64) - centre)
+    return bool(np.any((gaps > 0) & (gaps < 2 * _TINY)))
 
 
 def exact_comparison(value: float, values: np.ndarray, limit: float, consistency: float) -> Exact:

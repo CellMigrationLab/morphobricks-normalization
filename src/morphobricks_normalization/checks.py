@@ -86,7 +86,7 @@ from .issues import (
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
-from .stable_spread import LOST, exact_comparison, mean, needs_exact
+from .stable_spread import LOST, exact_comparison, mad_lost, mean, needs_exact
 from .stable_spread import median as _median
 from .stable_spread import medians_without as _medians_without
 from .summaries import ImageSummary, check_same_percentiles, summary_order
@@ -448,7 +448,8 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     are recomputed on the values divided by 4 (exact) where float64 would overflow
     (:func:`_median`), and the SD is computed on the values scaled by a power of two
     (:func:`_sample_sd`), so a tiny or huge finite spread is never 0 or infinite by rounding. An
-    SD that float64 still rounds to 0 (of [0] * 15 + [2**-1074]) is ``LOST`` (ChatGPT bz B1).
+    SD that float64 still rounds to 0 (of [0] * 15 + [2**-1074]) is ``LOST`` (ChatGPT bz B1), and
+    so is a MAD of 0 that is only float64's rounding (:func:`.stable_spread.mad_lost`).
     """
     values = np.asarray(values, dtype=np.float64)
     if values.size < 2 or values.min() == values.max():
@@ -465,6 +466,8 @@ def _robust_sd(values: np.ndarray) -> tuple[float, bool]:
     deviation = NORMAL_CONSISTENCY * mad
     if deviation > 0:
         return deviation, False
+    if mad_lost(values, centre):  # the exact MAD may be > 0: judged exactly (review of #140)
+        return LOST, False
     sd = _sample_sd(values)
     return (LOST if sd == 0 else sd), True  # values not all equal: never 0 (ChatGPT bz B1)
 

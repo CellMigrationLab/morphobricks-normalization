@@ -1346,7 +1346,8 @@ assessable, and the others are judged (ChatGPT bt B1). A distance that is only t
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
 and is flagged, as it always was. Where the robust deviation of values not all equal is
 below the smallest normal float64 (2**-1022), where float64 holds it with fewer significant bits
-or rounds it to 0, the comparison is judged exactly in rational arithmetic: the exact median, the
+or rounds it to 0, or where float64's MAD of 0 is only rounding (a non-zero absolute deviation
+below 2**-1021, as in `[-0.0, -0.0, -2**-1074, 1e-300]`), the comparison is judged exactly in rational arithmetic: the exact median, the
 exact MAD times the float64 constant 1.482602218505602, or where that is 0 the exact SD (the
 squared distance compared with the limit squared times the variance). It is never "zero spread"
 and never refused (ChatGPT bz B1); the message gives the distance and the deviation rounded. A repeat's mean of finite image medians whose float64 sum overflows

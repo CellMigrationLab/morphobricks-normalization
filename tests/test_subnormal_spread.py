@@ -7,8 +7,10 @@ comparison is judged in exact rational arithmetic (independent review of #140), 
 """
 
 import math
+import random
 import warnings
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
@@ -128,3 +130,57 @@ def test_a_mad_of_one_subnormal_step_gives_the_exact_distance():
     issues = intensity_checks(repeats_of([0.0, M, -M, M, -M, 0.0, 0.0, 10 * M]))
     assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r07",))]
     assert "is 6.74 robust deviations" in issues[0].message
+
+
+def test_a_mad_that_float64_rounds_to_0_is_judged_exactly():
+    # Re-review of #140: the float MAD is (0 + m) / 2 = 0, the exact MAD m / 2 > 0; the SD
+    # fallback hid the repeat at 1e-300, which the exact rule puts far beyond the limit.
+    issues = intensity_checks(repeats_of([-0.0, -0.0, -M, 1e-300]))
+    assert [(i.code, i.items) for i in issues] == [("repeat_intensity_shift", ("c/r03",))]
+
+
+def _exact_beyond(value, values, limit=Fraction(3)):
+    """The documented detector rule in exact rationals: None where all values are equal."""
+    exact = sorted(Fraction(v) for v in values)
+    if exact[0] == exact[-1]:
+        return None
+
+    def middle(xs):
+        xs = sorted(xs)
+        half, odd = divmod(len(xs), 2)
+        return xs[half] if odd else (xs[half - 1] + xs[half]) / 2
+
+    centre = middle(exact)
+    gap = abs(Fraction(value) - centre)
+    mad = middle([abs(x - centre) for x in exact])
+    if mad > 0:
+        return gap > limit * Fraction(1.482602218505602) * mad
+    average = sum(exact) / len(exact)
+    variance = sum((x - average) ** 2 for x in exact) / (len(exact) - 1)
+    return gap * gap > limit * limit * variance
+
+
+def _draw(rng):
+    pool = [0.0, -0.0, M, -M, 2 * M, 3 * M, -5 * M, 1e-320, -1e-320, 1e-310, -1e-310, 1e-300]
+    pool += [1.0, 2.2e-308]
+    return [
+        rng.choice(pool) if rng.random() < 0.85 else rng.uniform(-1e-308, 1e-308)
+        for _ in range(rng.randint(4, 14))
+    ]
+
+
+def test_subnormal_and_mixed_cases_match_the_exact_rule():
+    # Seeded fuzz (re-review of #140): every flag, repeat and image routes, equals the exact rule.
+    rng = random.Random(20261208)
+    for _ in range(300):
+        values = _draw(rng)
+        issues = intensity_checks(repeats_of(values))
+        got = {i.items[0] for i in issues if i.code == "repeat_intensity_shift"}
+        want = {f"c/r{j:02d}" for j, v in enumerate(values) if _exact_beyond(v, values)}
+        assert got == want, values
+        if len(values) >= 5:
+            issues = intensity_checks(_images(values))
+            got = {i.items[0] for i in issues if i.code == "image_intensity_outlier"}
+            others = [values[:j] + values[j + 1 :] for j in range(len(values))]
+            want = {f"img{j:02d}.tif" for j, v in enumerate(values) if _exact_beyond(v, others[j])}
+            assert got == want, values

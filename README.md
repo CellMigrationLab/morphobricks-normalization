@@ -71,7 +71,7 @@ gives the same parameters, through the same `request_parameters`.
 
 ## Status
 
-Pre-alpha; the latest release is v0.9.0. The library offers:
+Pre-alpha; the latest release is v0.11.0. The library offers:
 
 - supported pixel types, bin counts and per-plane histograms (`dtypes`, `histogram`), with a robust range and a range check;
 - plane records, `plane_histograms.parquet` reading and writing, its content digest and pooling of group statistics (`records`, `parquet_io`, `pooling`): schema version 6 since v0.10.0, a Parquet table with the non-zero bins of each channel and their counts in two list columns (MorphoBricks-Spec ADR 0008; tables of versions 1 to 5, `plane_histograms.csv`, are refused and recomputed, see the CHANGELOG migration notes), channels named by canonical channel ID (ADR 0003);
@@ -112,7 +112,7 @@ for key, rows in groups.items():
 ## Installation
 
 ```bash
-pip install "git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.9.0"
+pip install "git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.11.0"
 ```
 
 For development, from a clone:

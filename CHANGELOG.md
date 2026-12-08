@@ -4,7 +4,7 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/plan.md](docs/plan.md) §12.
 
-## Unreleased (v0.11.0)
+## v0.11.0 (2026-12-08)
 
 This release **changes some results and refuses some inputs that v0.10.0 accepted**. Every such
 change is listed under *Behaviour changes* below, with what to do. Fitted parameters, plane

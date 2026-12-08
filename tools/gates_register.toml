@@ -315,3 +315,14 @@ display_calls = []
 
 [notebooks]
 timeout = 600
+
+# --- D1/D2: documentation (MorphoBricks-Spec ADR 0016) ----------------------------------------
+# normalization is a library with no notebooks/ folder: both lists are empty and the entry guide
+# states that no user-facing notebook is available. No other repository links into a section of
+# the README or docs/usage.md, so no anchor is protected. `adopted = true` (and the CI step) wait
+# for a clean audit (decision 99): D1 needs the README's real-data application figure (S8), which
+# the owner supplies.
+
+[documentation]
+user_notebooks = []
+other_notebooks = []

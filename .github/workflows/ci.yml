@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
       - run: python -m pip install ruff
       - run: ruff format --check .
       # The code standards (design v0.4 §9) and Ruff's findings, against their shrink-only
@@ -35,6 +35,8 @@ jobs:
       # The vendored ADR 0014 gates (tools/gates/) are the Spec's at tools/gates.PIN (ADR 0014 S9).
       - run: python spec/tools/vendor_gates.py --into . --check
 
+  # The lint and gates jobs run on Python 3.11, the gate interpreter (Spec tools/gates/README.md,
+  # Spec issue 103): G5's clone sizes, and so the baseline, are in 3.11 sizes.
   # MorphoBricks-Spec ADR 0014's shared gates against tools/gates_baseline.json and the register
   # tools/gates_register.toml: G1 on the test run's report, G2 (the baseline and the register only
   # tighten) against the base branch, and G9's notebook runner (normalization has no notebook).
@@ -45,7 +47,7 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest -q --junitxml=report.xml
       - run: python tools/gates/gates.py --test-report report.xml

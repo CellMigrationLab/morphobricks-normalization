@@ -249,8 +249,9 @@ def check_settings(settings: NormalizationSettings, *, statistics_file: bool) ->
                 WARNING,
                 BIOLOGICAL_REPEAT_SCOPE,
                 "Each biological repeat is normalized with the pixels of all its conditions "
-                "together: intensity differences between biological repeats are removed, "
-                "differences between conditions within a repeat are kept.",
+                "together: one rescaling per biological repeat, shared by its conditions, "
+                "reduces the intensity differences between repeats but does not guarantee they "
+                "vanish, and differences between those conditions are not rescaled away.",
                 action="Use this scope only when the biological repeats were prepared and "
                 "acquired under the same circumstances, as confirmed in the preprocessing brick.",
             )

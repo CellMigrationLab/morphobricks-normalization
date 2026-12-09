@@ -195,7 +195,23 @@ def test_biological_repeat_scope_needs_the_statistics_file():
     issues = check_settings(settings, statistics_file=True)
     assert [issue.code for issue in issues] == ["biological_repeat_scope"]
     assert issues[0].severity == "warning"
-    assert "differences between conditions within a repeat are kept" in issues[0].message
+    assert issues[0].message == (  # decision 135: reduced, never promised to vanish
+        "Each biological repeat is normalized with the pixels of all its conditions together: "
+        "one rescaling per biological repeat, shared by its conditions, reduces the intensity "
+        "differences between repeats but does not guarantee they vanish, and differences between "
+        "those conditions are not rescaled away."
+    )
+
+
+def test_the_repeat_shift_action_says_the_scope_reduces_differences():
+    """Decision 135: the advice never says the scope removes the differences between repeats."""
+    from morphobricks_normalization.check_texts import SHIFT_ACTION
+
+    assert "removes" not in SHIFT_ACTION
+    assert (
+        "applies one rescaling per biological repeat, shared by its conditions, which reduces "
+        "intensity differences between repeats but does not guarantee they vanish"
+    ) in SHIFT_ACTION
 
 
 @pytest.mark.parametrize("scope", ["fov", "plane", "patch"])

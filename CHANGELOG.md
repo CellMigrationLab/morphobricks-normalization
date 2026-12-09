@@ -27,6 +27,16 @@ The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
   `tests/test_usage.py` runs it on a table whose paired repeats have different folder names.
   No code, setting, default or output change.
 
+### Changed
+
+- **Two message texts no longer say the scope removes repeat differences** (owner decision
+  135). The `biological_repeat_scope` warning said "intensity differences between biological
+  repeats are removed, differences between conditions within a repeat are kept", and the action
+  of `repeat_intensity_shift` said the scope "removes intensity differences between repeats".
+  Both now say that one rescaling per biological repeat, shared by its conditions, reduces those
+  differences but does not guarantee they vanish (the README, `docs/usage.md` and the contract
+  say the same). Codes, severities, parameters and pixels are unchanged; only the text differs.
+
 ## v0.11.0 (2026-12-08)
 
 This release **changes some results and refuses some inputs that v0.10.0 accepted**. Every such

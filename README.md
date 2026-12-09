@@ -46,6 +46,10 @@ are removed and differences between conditions within a repeat are kept. The int
 point at images or repeats that may have been stained or acquired differently, and the
 time-series helpers measure, and on request correct, the brightness trend of a time-lapse.
 
+![Input, a whole JUMP field of view or CellPatcher patches; the four recipes (minmax, percentile, zscore, robust_zscore) as histograms of the same field; the four scopes (biological repeat, FOV, plane, patch) as groups of images that share one fit; and the output, offset and scale per repeat and the normalized field](docs/images/normalization_jump_repeats.png)
+
+*JUMP Target2 (cpg0016-jump), Mito, DMSO E08 and BI-2536 D07, field f01 of plates BR00121438, BR00121430 and BR00121427 (three biological repeats); made by `tools/figures/readme_figure.py`.*
+
 ## Supported inputs
 
 - Pixel arrays of fluorescence images (each channel separately) or RGB images (three 8- or

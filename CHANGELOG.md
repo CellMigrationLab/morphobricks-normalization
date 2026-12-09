@@ -4,7 +4,16 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
-## Unreleased
+## v0.11.0 (2026-12-10)
+
+This release **changes some results and refuses some inputs that v0.10.0 accepted**. Every such
+change is listed under *Behaviour changes* below, with what to do. Fitted parameters, plane
+histograms (counts, limits, representatives, tails) and the Parquet table of ordinary inputs are
+bit-identical to v0.10.0 (`tools/dump_outputs.py`); what moves is the representative-error bound
+of float histograms (and so the `exact` flags and the `approximate_parameters` warning that read
+it), the intensity checks, the order statistics of `pooling="conditions"` at exact ties (and the
+fitted parameters that read them), percentile ranks at decimal ties such as `q = 7` of 100 values
+(ChatGPT bt B2), and the refusals.
 
 ### Documentation
 
@@ -36,17 +45,6 @@ The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
   Both now say that one rescaling per biological repeat, shared by its conditions, reduces those
   differences but does not guarantee they vanish (the README, `docs/usage.md` and the contract
   say the same). Codes, severities, parameters and pixels are unchanged; only the text differs.
-
-## v0.11.0 (2026-12-08)
-
-This release **changes some results and refuses some inputs that v0.10.0 accepted**. Every such
-change is listed under *Behaviour changes* below, with what to do. Fitted parameters, plane
-histograms (counts, limits, representatives, tails) and the Parquet table of ordinary inputs are
-bit-identical to v0.10.0 (`tools/dump_outputs.py`); what moves is the representative-error bound
-of float histograms (and so the `exact` flags and the `approximate_parameters` warning that read
-it), the intensity checks, the order statistics of `pooling="conditions"` at exact ties (and the
-fitted parameters that read them), percentile ranks at decimal ties such as `q = 7` of 100 values
-(ChatGPT bt B2), and the refusals.
 
 ### Behaviour changes (read before upgrading)
 

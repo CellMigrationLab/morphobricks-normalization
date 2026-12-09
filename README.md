@@ -46,6 +46,16 @@ are removed and differences between conditions within a repeat are kept. The int
 point at images or repeats that may have been stained or acquired differently, and the
 time-series helpers measure, and on request correct, the brightness trend of a time-lapse.
 
+![The Mito channel of one DMSO field from each of three JUMP Target2 biological repeats, as raw counts and after percentile normalization per biological repeat, with their pixel-intensity histograms](docs/images/normalization_jump_repeats.png)
+
+Real data: JUMP Target2 (cpg0016-jump, source_4), DMSO well E08, field f01 of plates
+BR00121438, BR00121430 and BR00121427, the biological repeats 2021_04_26, 2021_06_07 and
+2021_07_26. The Mito channel (C4) is shown as raw counts on one display range (top), and
+normalized (bottom) with the parameters of the [user guide](docs/usage.md)'s first analysis,
+fitted per biological repeat from preprocessing's `plane_histograms.parquet`; right, the pixel
+histograms of each field. The repeat imaged with the dimmest Mito staining (2021_04_26) comes
+onto the same 0 to 1 range as the other two. Made by `tools/figures/readme_figure.py`.
+
 ## Supported inputs
 
 - Pixel arrays of fluorescence images (each channel separately) or RGB images (three 8- or

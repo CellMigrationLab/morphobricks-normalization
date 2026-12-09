@@ -51,28 +51,62 @@ Every rule of the file, the scopes, the repeat groups and the image types is in 
 
 ## Your first analysis
 
-Fit the parameters of each biological repeat from the statistics file, with the percentile
-method and the pixels of all its planes pooled:
+Fit the parameters of each repeat group from the statistics file, with the percentile method and
+the pixels of all its planes pooled.
+
+**Which biological repeats belong together.** The scope `biological_repeat` fits one set of
+parameters per repeat group: the biological repeats of the different conditions that were
+prepared and imaged together, as you confirmed them in the preprocessing brick. Give that
+pairing as `repeat_groups`, which maps each `(condition, biological_repeat)` folder pair of the
+statistics file to its repeat group ([contract, section 4.2](advanced/contract.md#42-repeat-groups)).
+From a preprocessing run, `RunInputs.open(output_folder).repeat_groups().groups` of
+morphobricks-preprocessing returns exactly this mapping; this library never reads the
+experiment design itself. With `repeat_groups=None` the repeats are paired by folder name
+instead: rows of different conditions with the same `biological_repeat` folder name are one
+group. Use `None` only when matching folder names are the same biological repeat. Otherwise it
+splits repeats that belong together (`ctrl/rep1` and `treated/experiment_23` below) and joins
+repeats that do not (a `rep1` of each condition prepared on different days), and the parameters
+are fitted on the wrong pixels.
 
 <!-- usage: first-analysis -->
 ```python
+import numpy as np
+
 from morphobricks_normalization import NormalizationSettings, check_settings, fit, scope_groups
 from morphobricks_normalization import group_name, read_plane_histograms
 
+# The pairing confirmed in the preprocessing brick: (condition, biological_repeat) -> group.
+repeat_groups = {
+    ("ctrl", "rep1"): "A",
+    ("treated", "experiment_23"): "A",
+    ("ctrl", "rep2"): "B",
+    ("treated", "experiment_24"): "B",
+}
 settings = NormalizationSettings(pooling="pixels")  # scope biological_repeat, the default
 warnings = check_settings(settings, statistics_file=True)
 records = read_plane_histograms("plane_histograms.parquet")
-groups, group_warnings = scope_groups(records, settings, repeat_groups=None)
+groups, group_warnings = scope_groups(records, settings, repeat_groups=repeat_groups)
+parameters = {}
 for key, rows in groups.items():
-    parameters = fit(rows, settings, group=group_name(key))
-    columns = parameters.to_columns()  # normalization_* and Normalization_*_<channel ID> columns
+    parameters[group_name(key)] = fit(rows, settings, group=group_name(key))
+for name, fitted in parameters.items():
+    print(name, fitted.to_columns(), [issue.code for issue in fitted.issues])
+
+# Normalize an image of group A with group A's parameters: one 2D plane of the channel DNA,
+# as your image reader returns it (here a stand-in array).
+pixels = np.full((64, 64), 1500, dtype=np.uint16)
+normalized = parameters["A"].apply(pixels, channels=["DNA"])
 ```
 
 `warnings` holds the settings' warnings (with this scope, `biological_repeat_scope`), and
-`group_warnings` those of the grouping. `columns` is the last group's parameters as text
+`group_warnings` those of the grouping: `repeat_missing_conditions` names a repeat group without
+images of every condition, often the sign of a pairing that does not match the statistics file.
+`parameters` keeps the parameters of every group by its name; `to_columns()` gives them as text
 columns, for example `Normalization_Offset_DNA` and `Normalization_Scale_DNA` for a channel
-`DNA`. To normalize pixels with a group's parameters, `parameters.apply(pixels,
-channel_axis=0, channels=[...])` returns a new float32 array; every function is listed in the
+`DNA`, and `issues` the fit's own warnings. `apply` returns a new float32 array and never
+modifies the input: normalize each image with the parameters of its own repeat group, and give
+the channel ID of each entry along `channel_axis` for an image with several channels
+(`apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"])`). Every function is listed in the
 [contract, section 2](advanced/contract.md#2-interface).
 
 No user-facing notebook is available.

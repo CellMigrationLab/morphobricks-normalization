@@ -17,6 +17,15 @@ The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
   `docs/developer/`. The register lists the (empty) notebook lists in `[documentation]`; the
   gates are not adopted yet (the README's application figure is to come). No code, setting,
   default or output change.
+- **The first analysis gives the confirmed repeat pairing** (review ce, blocker B1). The guide's
+  example passed `repeat_groups=None`, which pairs biological repeats by folder name, without
+  saying so: on a design whose repeats were paired under other folder names it fitted the
+  parameters of the wrong pixels. `docs/usage.md` now explains which repeats form a group, gives
+  the pairing confirmed in preprocessing as `repeat_groups` (and where to get it:
+  `RunInputs.repeat_groups()` of morphobricks-preprocessing), says when `None` is right, keeps
+  every group's parameters and applies one group's parameters to an image.
+  `tests/test_usage.py` runs it on a table whose paired repeats have different folder names.
+  No code, setting, default or output change.
 
 ## v0.11.0 (2026-12-08)
 

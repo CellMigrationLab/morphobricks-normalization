@@ -20,10 +20,10 @@ directly when you fit or apply parameters in your own Python code.
   preprocessing run. The scopes `fov`, `plane` and `patch` work from pixel arrays.
 
 **What you decide.** The method, the scope and the pooling. The default scope,
-`biological_repeat`, removes the intensity differences between biological repeats and keeps
-the differences between conditions within a repeat: choose it only when the biological repeats
-were prepared and acquired under the same circumstances, as confirmed in the preprocessing
-brick.
+`biological_repeat`, applies one rescaling per biological repeat, shared by its conditions, to
+reduce intensity differences between repeats; differences between those conditions are not
+rescaled away. Choose it only when the biological repeats were prepared and acquired under the
+same circumstances, as confirmed in the preprocessing brick.
 
 ## Installation
 

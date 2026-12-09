@@ -1579,7 +1579,7 @@ Returned as `Issue` objects; processing continues and the calling brick reports 
 
 | Code | Situation |
 |---|---|
-| `biological_repeat_scope` | Scope `biological_repeat`: intensity differences between biological repeats are removed, differences between conditions within a repeat are kept |
+| `biological_repeat_scope` | Scope `biological_repeat`: one rescaling per biological repeat, shared by its conditions, to reduce intensity differences between repeats |
 | `repeat_missing_conditions` | A repeat group without images from every condition (§4.2) |
 | `approximate_parameters` | Parameters from inexact histograms (`normalization_exact = false`) |
 | `planes_without_finite_pixels` | Planes without finite pixels excluded from a group that still has others |

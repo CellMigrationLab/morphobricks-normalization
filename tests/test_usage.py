@@ -1,8 +1,11 @@
 """``docs/usage.md`` works as written: its first analysis runs on a fixture (Spec ADR 0016 S2).
 
 The block under ``<!-- usage: first-analysis -->`` reads ``plane_histograms.parquet`` from the
-working folder. The test writes that table for two conditions of one biological repeat, two
-images each, one channel ``DNA``, and runs the block there unchanged.
+working folder. The test writes that table for two conditions whose biological repeats were
+paired in the preprocessing brick under other folder names (review ce, blocker B1): ``ctrl/rep1``
+with ``treated/experiment_23`` and ``ctrl/rep2`` with ``treated/experiment_24``, two images each,
+one channel ``DNA``, and runs the block there unchanged. Pairing by folder name would make four
+one-condition groups; the guide's confirmed pairing makes two groups of both conditions.
 """
 
 from __future__ import annotations
@@ -27,19 +30,24 @@ def first_analysis() -> str:
     return found.group(1)
 
 
-def test_the_first_analysis_fits_each_biological_repeat(
+PAIRS = {("ctrl", "rep1"): "A", ("treated", "experiment_23"): "A"}
+PAIRS |= {("ctrl", "rep2"): "B", ("treated", "experiment_24"): "B"}
+
+
+def test_the_first_analysis_fits_each_confirmed_repeat_group(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rng = np.random.default_rng(0)
     records = []
-    for condition in ("ctrl", "treated"):
+    for (condition, repeat), group in PAIRS.items():
+        brightness = 1000 if group == "A" else 3000  # each group its own intensities
         for image in (1, 2):
-            pixels = rng.integers(0, 4000, (64, 64), dtype=np.uint16)
+            pixels = rng.integers(0, 4000, (64, 64), dtype=np.uint16) // 4 + brightness
             records.append(
                 PlaneRecord(
-                    f"my_experiment/{condition}/repeat_1/image_0{image}.tif",
+                    f"my_experiment/{condition}/{repeat}/image_0{image}.tif",
                     condition,
-                    "repeat_1",
+                    repeat,
                     "single",
                     [compute_plane_histogram(pixels)],
                     position_id=f"image_0{image}",
@@ -51,10 +59,43 @@ def test_the_first_analysis_fits_each_biological_repeat(
     namespace: dict = {}
     code = compile(first_analysis(), "docs/usage.md first analysis", "exec")
     exec(code, namespace)  # noqa: S102
+    assert namespace["repeat_groups"] == PAIRS  # the pairing the guide says to give
     assert [issue.code for issue in namespace["warnings"]] == ["biological_repeat_scope"]
-    assert namespace["group_warnings"] == []
-    assert list(namespace["groups"]) == [("repeat_1",)]
-    columns = namespace["columns"]
-    assert columns["normalization_scope"] == "biological_repeat"
-    assert columns["normalization_group"] == "repeat_1"
-    assert {"Normalization_Offset_DNA", "Normalization_Scale_DNA"} <= set(columns)
+    assert namespace["group_warnings"] == []  # every group holds both conditions
+    assert list(namespace["groups"]) == [("A",), ("B",)]
+    parameters = namespace["parameters"]
+    assert list(parameters) == ["A", "B"]  # every group's parameters are kept, not the last
+    for name, fitted in parameters.items():
+        columns = fitted.to_columns()
+        assert columns["normalization_scope"] == "biological_repeat"
+        assert columns["normalization_group"] == name
+        offset = float(columns["Normalization_Offset_DNA"])
+        scale = float(columns["Normalization_Scale_DNA"])
+        assert np.isfinite(offset) and scale > 0
+    assert float(parameters["B"].to_columns()["Normalization_Offset_DNA"]) > float(
+        parameters["A"].to_columns()["Normalization_Offset_DNA"]
+    )  # fitted on their own group's pixels
+    normalized = namespace["normalized"]
+    assert normalized.dtype == np.float32 and normalized.shape == (64, 64)
+    assert 0.0 < float(np.median(normalized)) < 1.0  # group A's pixels in group A's range
+
+
+def test_pairing_by_folder_name_would_split_the_confirmed_groups() -> None:
+    """Why the guide gives ``repeat_groups``: ``None`` pairs by folder name (contract §4.2)."""
+    from morphobricks_normalization import NormalizationSettings, scope_groups
+
+    records = [
+        PlaneRecord(
+            f"e/{c}/{r}/i.tif",
+            c,
+            r,
+            "single",
+            [compute_plane_histogram(np.ones((4, 4)))],
+            position_id="i",
+            channels=("DNA",),
+        )
+        for c, r in PAIRS
+    ]
+    groups, issues = scope_groups(records, NormalizationSettings(), repeat_groups=None)
+    assert len(groups) == 4  # one condition each: not the confirmed design
+    assert {issue.code for issue in issues} == {"repeat_missing_conditions"}

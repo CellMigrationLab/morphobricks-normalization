@@ -40,11 +40,12 @@ word `image` is still read, as `fov`, with a `DeprecationWarning`, and is never 
 
 Use it to make intensities comparable before a measurement depends on them: between the images
 of one biological repeat, between biological repeats prepared and imaged on different days, or
-within one image or patch. The scope decides which differences are removed and which are kept:
-with the default `biological_repeat` scope, intensity differences between biological repeats
-are removed and differences between conditions within a repeat are kept. The intensity checks
-point at images or repeats that may have been stained or acquired differently, and the
-time-series helpers measure, and on request correct, the brightness trend of a time-lapse.
+within one image or patch. The scope decides which images share one rescaling: with the default
+`biological_repeat` scope, each biological repeat gets one rescaling, shared by its conditions,
+to reduce intensity differences between repeats; differences between those conditions are not
+rescaled away. The intensity checks point at images or repeats that may have been stained or
+acquired differently, and the time-series helpers measure, and on request correct, the
+brightness trend of a time-lapse.
 
 ![Input, a whole JUMP field of view or CellPatcher patches; the four recipes (minmax, percentile, zscore, robust_zscore) as histograms of the same field; the four scopes (biological repeat, FOV, plane, patch) as groups of images that share one fit; and the output, offset and scale per repeat and the normalized field](docs/images/normalization_jump_repeats.png)
 
@@ -82,9 +83,10 @@ CellPatcher, and through MorphoFeature.
 
 - Pre-alpha: interfaces and file formats may still change between releases.
 - Image correction (flat-field, background, illumination) is out of scope for now.
-- The `biological_repeat` scope removes intensity differences between biological repeats; use it
-  only when the biological repeats were prepared and acquired under the same circumstances, as
-  confirmed in the preprocessing brick.
+- The `biological_repeat` scope applies one rescaling per biological repeat, shared by its
+  conditions, to reduce intensity differences between repeats; it does not guarantee they vanish.
+  Use it only when the biological repeats were prepared and acquired under the same
+  circumstances, as confirmed in the preprocessing brick.
 - Intensity checks are warnings, not verdicts: they never change a result.
 - Values left to measurement are marked provisional in the contract (`min_images`).
 

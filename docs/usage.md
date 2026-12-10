@@ -33,8 +33,6 @@ Install into a new Python virtual environment:
 python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.11.0"
 ```
 
-Upcoming release: v0.11.0 is not tagged yet.
-
 The optional `histology` extra (scikit-image, for the stain presets) and the development
 install are on the [advanced installation page](advanced/installation.md).
 

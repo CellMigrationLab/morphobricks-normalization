@@ -30,7 +30,7 @@ dependencies = [
 histology = ["scikit-image>=0.22"]
 dev = [
     "pytest>=7.4",
-    "ruff>=0.6",
+    "ruff==0.17.3",
 ]
 
 [project.urls]

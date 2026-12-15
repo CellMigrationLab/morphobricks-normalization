@@ -22,7 +22,7 @@ import pytest
 
 from check_designs import beyond_among, direct_summary, judged_among, repeats_of, warnings_of
 from morphobricks_normalization import IntensityCheckSettings, intensity_checks, stable_spread
-from morphobricks_normalization.checks import _repeat_values
+from morphobricks_normalization.repeat_comparison import _repeat_values
 
 M = math.ldexp(1.0, -1074)  # 5e-324, the smallest subnormal
 

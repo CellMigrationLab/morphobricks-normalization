@@ -19,7 +19,12 @@ from check_designs import (
     summaries_of,
     warnings_of,
 )
-from morphobricks_normalization import IntensityCheckSettings, image_summaries, intensity_checks
+from morphobricks_normalization import (
+    IntensityCheckSettings,
+    compare_repeats,
+    image_summaries,
+    intensity_checks,
+)
 
 
 def shift(condition, low, high, channel="C0"):
@@ -81,6 +86,33 @@ def test_the_limit_can_be_changed():
     assert found(intensity_checks(summaries, IntensityCheckSettings(outlier_limit=99))) == [
         shift("c", "r00", "r01")
     ]
+
+
+def test_the_comparisons_are_given_as_data_whether_reported_or_not():
+    summaries = with_high([100, 120, 110], [500, 250, 400])
+    median, high = compare_repeats(reversed(summaries))
+    assert (median.condition, median.channel, median.statistic) == ("c", "C0", "median")
+    assert median.values == {"r00": 100, "r01": 120, "r02": 110}
+    assert (median.lowest, median.highest, median.fold) == ("r00", "r01", 1.2)
+    assert (high.statistic, high.lowest, high.highest, high.fold) == ("p_high", "r01", "r00", 2.0)
+    assert median.reason == high.reason == ""
+    (issue,) = intensity_checks(summaries)  # the check reports the second only
+    assert issue.items == (f"c/{high.lowest}", f"c/{high.highest}")
+
+
+@pytest.mark.parametrize(
+    ("values", "fold", "reason"),
+    [
+        ([5.0], None, "fewer than 2 biological repeats"),
+        ([5.0, 5.0], 1.0, ""),
+        ([0.0, -0.0], 1.0, ""),
+        ([0.0, 5.0], None, "not above 0"),
+        ([1.0, float("nan")], None, "overflow"),
+    ],
+)
+def test_a_comparison_says_why_it_has_no_ratio(values, fold, reason):
+    found = compare_repeats(with_high(values, [9.0] * len(values)))[0]
+    assert (found.fold, found.reason) == (fold, reason)
 
 
 def test_tight_repeats_are_not_reported_however_small_their_spread():

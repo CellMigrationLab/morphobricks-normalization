@@ -15,7 +15,9 @@ The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
   `IntensityCheckSettings.repeat_fold_limit` (1.5, above 1), also in `to_dict`; limits saved
   without it read as 1.5. `outlier_limit` now concerns images only. The issue's `items` name two
   repeats, the dimmest and the brightest. `MIN_REPEATS_JUDGED` is 2. Equal repeats give no note
-  any more. No histogram, summary, scaling or normalized value changes.
+  any more. `compare_repeats(summaries)` returns every comparison
+  (`RepeatComparison`: each repeat's value, the ratio, or why there is none) before any limit, for
+  a brick that shows them. No histogram, summary, scaling or normalized value changes.
 
 ## v0.11.0 (2026-12-10)
 

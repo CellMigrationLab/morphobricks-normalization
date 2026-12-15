@@ -59,6 +59,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .check_texts import (
+    FEW_REPEATS,
     OUTLIER_ACTION,
     SATURATED_ACTION,
     SATURATION_UNKNOWN_ACTION,
@@ -85,14 +86,16 @@ from .issues import (
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
-from .stable_spread import LOST, exact_comparison, mad_lost, mean, needs_exact
+from .repeat_comparison import MIN_REPEATS_JUDGED as MIN_REPEATS_JUDGED  # the checks' constant
+from .repeat_comparison import (
+    channel_ids,
+    compare_repeats,
+    summary_value,
+)
+from .stable_spread import LOST, exact_comparison, mad_lost, needs_exact
 from .stable_spread import median as _median
 from .stable_spread import medians_without as _medians_without
 from .summaries import ImageSummary, check_same_percentiles, summary_order
-
-# Fewest biological repeats with a channel that can be compared with each other (owner decision
-# of 15 December 2026: most experiments have two or three).
-MIN_REPEATS_JUDGED = 2
 
 
 def intensity_checks(
@@ -187,14 +190,14 @@ def _image_outliers(
     found, notes = [], []
     for (condition, repeat), members in groups.items():
         high = f"{ordinal(members[0].percentile[1])} percentile"
-        for channel in _channel_ids(members):
+        for channel in channel_ids(members):
             for order, (statistic, name) in enumerate(
                 (("median", "median intensity"), ("p_high", high))
             ):
                 present = [
                     (s, value)
                     for s in members
-                    if (value := _value(s, statistic, channel)) is not None
+                    if (value := summary_value(s, statistic, channel)) is not None
                 ]
                 if len(present) < settings.min_images:
                     continue
@@ -254,71 +257,31 @@ def _outlier(
     )
 
 
-def _repeat_values(
-    repeats: dict[str, list[ImageSummary]], channel: str, statistic: str
-) -> dict[str, float]:
-    """Return each repeat's mean of its images' ``statistic`` in ``channel``.
-
-    Repeats without the channel are left out. Equal values give that value exactly, not their
-    rounded mean (``np.mean([0.1] * 3)`` is 0.10000000000000002; L39). Finite values give a finite
-    mean (:func:`.mean`, ca B1); an infinite one gives inf or NaN: not assessable.
-    """
-    values: dict[str, float] = {}
-    for repeat, members in repeats.items():
-        found = [v for s in members if (v := _value(s, statistic, channel)) is not None]
-        if found and min(found) == max(found):  # exactly that value, unrounded (L39)
-            values[repeat] = float(found[0])
-        elif found:
-            with np.errstate(over="ignore", invalid="ignore"):
-                values[repeat] = float(mean(found))
-    return values
-
-
 def _repeat_shifts(
     summaries: list[ImageSummary], settings: IntensityCheckSettings
 ) -> tuple[list[Issue], list[Issue]]:
     """Return the ``repeat_intensity_shift`` warnings and the ``repeat_shift_not_assessable`` notes.
 
-    Per condition, channel ID and statistic (the median, then the high percentile, which shows a
-    stain that covers less than half of the image): each biological repeat's value is the mean of
-    its images' values (images without the channel left out), and the condition is reported when
-    its largest value is ``repeat_fold_limit`` times its smallest or more. The issue names these
-    two repeats; which of them is unusual is not decided. One note per condition and channel says
-    that fewer than ``MIN_REPEATS_JUDGED`` repeats have it.
+    A condition is reported when its brightest repeat is ``repeat_fold_limit`` times its dimmest
+    or more (:func:`compare_repeats`). The issue names these two repeats; which of them is
+    unusual is not decided. One note per condition and channel says that fewer than
+    ``MIN_REPEATS_JUDGED`` repeats have it.
     """
-    conditions: dict[str, dict[str, list[ImageSummary]]] = {}
-    for summary in summaries:
-        repeats = conditions.setdefault(summary.condition, {})
-        repeats.setdefault(summary.biological_repeat, []).append(summary)
     issues, notes = [], []
-    for condition, repeats in conditions.items():
-        members = [s for found in repeats.values() for s in found]
-        high = f"{ordinal(members[0].percentile[1])} percentile"
-        for channel in _channel_ids(members):
-            for statistic, name in (("median", "median intensity"), ("p_high", high)):
-                values = _repeat_values(repeats, channel, statistic)
-                if not values:
-                    continue  # No image of the condition has finite pixels in it.
-                if len(values) < MIN_REPEATS_JUDGED:
-                    if statistic == "median":  # once per channel: both statistics have the same
-                        notes.append(few_repeats(condition, channel, list(values)))
-                    continue
-                if not all(map(math.isfinite, values.values())):  # first: a NaN has no order
-                    notes.append(unmeasured_repeats(condition, channel, name, values, "overflow"))
-                    continue
-                low, top = min(values, key=values.__getitem__), max(values, key=values.__getitem__)
-                if values[low] == values[top]:
-                    continue  # exactly the same, whatever their sign
-                if values[low] <= 0:
-                    notes.append(
-                        unmeasured_repeats(condition, channel, name, values, "not above 0")
-                    )
-                    continue
-                with np.errstate(over="ignore"):  # past float64: inf, beyond any limit
-                    fold = float(np.float64(values[top]) / np.float64(values[low]))
-                if fold >= settings.repeat_fold_limit:
-                    where = (condition, channel, name, settings.repeat_fold_limit)
-                    issues.append(repeat_shift(where, values, (low, top), fold))
+    for found in compare_repeats(summaries):
+        median = found.statistic == "median"
+        name = "median intensity" if median else f"{ordinal(summaries[0].percentile[1])} percentile"
+        if found.reason == FEW_REPEATS:
+            if median:  # once per channel: both statistics have the same repeats
+                notes.append(few_repeats(found.condition, found.channel, list(found.values)))
+        elif found.fold is None:
+            where = (found.condition, found.channel, name)
+            notes.append(unmeasured_repeats(*where, found.values, found.reason))
+        elif found.fold >= settings.repeat_fold_limit:
+            where = (found.condition, found.channel, name, settings.repeat_fold_limit)
+            issues.append(
+                repeat_shift(where, found.values, (found.lowest, found.highest), found.fold)
+            )
     return issues, notes
 
 
@@ -563,15 +526,3 @@ def _leave_one_out_sorted(values: list[float], limit: float) -> list[_Beyond | s
         others = partial(np.delete, array, i)
         found.append(_beyond(value, float(reference[i]), deviation, from_sd, limit, others))
     return found
-
-
-def _channel_ids(summaries: list[ImageSummary]) -> list[str]:
-    """Every channel ID of ``summaries``, sorted."""
-    return sorted({channel for s in summaries for channel in s.channels})
-
-
-def _value(summary: ImageSummary, statistic: str, channel: str) -> float | None:
-    """``summary``'s value of ``statistic`` for ``channel``; None when absent or blank."""
-    if channel not in summary.channels:
-        return None
-    return getattr(summary, statistic)[summary.channels.index(channel)]

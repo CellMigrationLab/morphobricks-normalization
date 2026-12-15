@@ -462,6 +462,7 @@ request = resolve_normalization_request({"method": "zscore", "scope": "fov"})  #
 summaries = image_summaries(records, percentile=(1.0, 99.8))  # §7.1
 row = summaries[0].to_row()                              # dict of the §7.1 columns
 issues = intensity_checks(summaries, settings=None)      # §7.2, IntensityCheckSettings
+compared = compare_repeats(summaries)                    # §7.2, list of RepeatComparison
 histogram, check = histogram_with_range_check(blocks, dtype, settings=HistogramSettings())
 issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 ```
@@ -479,7 +480,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
 | `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote stays readable by `load_settings` (§8.3). |
-| `image_summaries`, `saturated_count`, `intensity_checks` | §7. |
+| `image_summaries`, `saturated_count`, `intensity_checks`, `compare_repeats` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
@@ -1394,6 +1395,11 @@ repeat in 22 % of sets of 4, and would have in 33 % of sets of 3.
   own change. It depends on the offset and is not a measure of it.
 - The check names two repeats that differ, never which one is unusual, nor why.
 - Conditions are never compared with each other here.
+
+`compare_repeats(summaries)` returns these comparisons before any limit, one `RepeatComparison`
+per condition, channel and statistic (`median`, `p_high`): each repeat's value, the dimmest and the
+brightest repeat and the `fold`, or why there is none (`reason`). The check is made from them, so
+a calling brick can show every comparison without computing a ratio of its own.
 
 Each finding is one `Issue` (N52): one per image, or condition's repeats, channel and compared value (an
 image whose median and high percentile are both outliers gives two). Its message names the

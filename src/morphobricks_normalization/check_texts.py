@@ -91,6 +91,12 @@ def _unassessed_images(where: tuple[str, str, str, str, int], paths: list[str], 
     )
 
 
+FEW_REPEATS = "fewer than 2 biological repeats"
+NOT_ABOVE_0 = "not above 0"
+OVERFLOW = "overflow"
+# Why the repeats of a condition have no ratio (``RepeatComparison.reason``), as the notes say it.
+
+
 def repeat_shift(
     where: tuple[str, str, str, float],
     values: Mapping[str, float],
@@ -124,7 +130,7 @@ def unmeasured_repeats(
     """Return the note that repeats have no ratio, ``reason`` ``not above 0`` or ``overflow``."""
     why = (
         "the mean of a repeat's images exceeds the largest float64"
-        if reason == "overflow"
+        if reason == OVERFLOW
         else "a repeat's value is 0 or negative, and a ratio needs values above 0"
     )
     return Issue(
@@ -148,7 +154,7 @@ def few_repeats(condition: str, channel: str, repeats: list[str]) -> Issue:
         INFO,
         REPEAT_SHIFT_NOT_ASSESSABLE,
         f"Condition '{condition}', channel {channel}: biological repeats cannot be compared "
-        f"(fewer than 2 biological repeats): only '{repeats[0]}' has this channel. The images of "
+        f"({FEW_REPEATS}): only '{repeats[0]}' has this channel. The images of "
         "one repeat do not count as repeats.",
         items=tuple(f"{condition}/{repeat}" for repeat in repeats),
         action=(

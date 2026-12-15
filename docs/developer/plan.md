@@ -156,7 +156,7 @@ saturated pixels, and whether the channel has any spread. It returns warnings (N
 | Check | Compared with | Default limit |
 |---|---|---|
 | Image intensity outlier | The other images of the same condition and biological repeat | Median or 99.8th percentile more than 3 robust deviations (MAD × 1.4826) away |
-| Biological repeat shifted | The other biological repeats of the same condition | Median of the repeat's image medians more than 3 robust deviations of the other repeats' images away (at least 5 images in the other repeats) |
+| Biological repeats differ | The biological repeats of the same condition with each other, from 2 on | Brightest at least 1.5 times the dimmest, in the mean of their images' medians or 99.8th percentiles (owner decision of 15 December 2026) |
 | Saturated image | — | More than 1 % of the pixels at the type's maximum (integer images) |
 | No intensity spread | — | 1st and 99.8th percentiles equal: the image cannot be normalized at the fov scope |
 
@@ -402,8 +402,9 @@ Added with the project owner on 26 October 2026:
     biological repeat with fewer than half or more than twice the median number of images),
     inconsistent axes, pixel types, pixel sizes, channel counts and plane counts, and
     repeats missing from some conditions.
-32. **N38** After the statistics, intensity checks warn about images and biological repeats
-    more than 3 robust deviations away (limit adjustable), saturated images and images
+32. **N38** After the statistics, intensity checks warn about images more than 3 robust
+    deviations away and biological repeats 1.5-fold apart or more (limits adjustable; the
+    repeats' rule since 15 December 2026), saturated images and images
     without spread; plots are shown in the notebook only.
 33. **N39** RGB uses only the StarDist percentile method (default 1–99.8).
 34. **N40** The RGB method reproduces StarDist exactly: NumPy's linear-interpolation
@@ -460,7 +461,7 @@ Added with the project owner on 27 October 2026, for Milestone 4:
     `to_row()` gives the columns of contract §7.1 as a dictionary and `summary_columns` their
     order. The library writes no summary file, so no new file format is defined.
 45. **N51** The limits are an `IntensityCheckSettings(outlier_limit, saturation_limit,
-    min_images)` with `to_dict`/`from_dict`, passed as `intensity_checks(summaries,
+    min_images, repeat_fold_limit)` with `to_dict`/`from_dict`, passed as `intensity_checks(summaries,
     settings=None)` (the contract's `check_settings` keyword would shadow the function of that
     name).
 46. **N52** One `Issue` per finding (image or repeat, channel and compared value). `Issue`
@@ -672,4 +673,4 @@ pull request for the owner's review (not numbered decisions until the owner conf
 
 - **Pooling weights** on real data: whether equal weighting per condition changes the
   parameters enough to matter (N32).
-- **Minimum images per group** for the outlier and repeat-shift checks (provisional 5).
+- **Minimum images per group** for the outlier check (provisional 5).

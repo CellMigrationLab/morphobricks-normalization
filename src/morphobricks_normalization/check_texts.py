@@ -154,7 +154,7 @@ def few_repeats(condition: str, channel: str, repeats: list[str]) -> Issue:
         INFO,
         REPEAT_SHIFT_NOT_ASSESSABLE,
         f"Condition '{condition}', channel {channel}: biological repeats cannot be compared "
-        f"({FEW_REPEATS}): only '{repeats[0]}' has this channel. The images of "
+        f"({FEW_REPEATS}): only '{repeats[0]}' has values in this channel. The images of "
         "one repeat do not count as repeats.",
         items=tuple(f"{condition}/{repeat}" for repeat in repeats),
         action=(

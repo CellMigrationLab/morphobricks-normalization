@@ -111,6 +111,7 @@ src/morphobricks_normalization/
                     Normalization_Offset_<ID> and Normalization_Scale_<ID>)
   summaries.py      ImageSummary, image_summaries, summary_columns: one row per image,
                     Z and T pooled, from plane_histograms.csv rows (Milestone 4)
+  repeat_comparison.py  compare_repeats: how far the biological repeats of a condition differ;
   checks.py         IntensityCheckSettings, intensity_checks: the four intensity warnings;
                     unchecked_channels: channels without finite pixels
   stable_spread.py  the checks' median of a quarter and exact mean rounded once where

@@ -117,9 +117,9 @@ def intensity_checks(
         One per finding, in this order: image outliers, repeat shifts, saturated
         images, images without spread; each sorted by condition, biological
         repeat, image and channel. Then the ``"info"`` issues of the checks that
-        could not be made, in the same order: images and repeats whose comparison has
-        zero spread, conditions and channels with too few biological repeats, then
-        images of unknown saturation.
+        could not be made, in the same order: images whose comparison has zero
+        spread, biological repeats that have no ratio or nothing to be compared with,
+        then images of unknown saturation.
         Empty when nothing is found and every check could be made.
     """
     settings = IntensityCheckSettings() if settings is None else settings
@@ -277,7 +277,7 @@ def _repeat_shifts(
         elif found.fold is None:
             where = (found.condition, found.channel, name)
             notes.append(unmeasured_repeats(*where, found.values, found.reason))
-        elif found.fold >= settings.repeat_fold_limit:
+        elif found.reaches(settings.repeat_fold_limit):
             where = (found.condition, found.channel, name, settings.repeat_fold_limit)
             issues.append(
                 repeat_shift(where, found.values, (found.lowest, found.highest), found.fold)

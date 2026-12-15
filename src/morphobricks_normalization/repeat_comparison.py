@@ -21,6 +21,8 @@ from .summaries import ImageSummary, check_same_percentiles, summary_order
 # Fewest biological repeats with a channel that can be compared with each other (owner decision
 # of 15 December 2026: most experiments have two or three).
 MIN_REPEATS_JUDGED = 2
+ROUNDING = 1e-12
+"""The relative difference between a ratio and the limit put down to float64 rounding."""
 
 
 @dataclass(frozen=True)
@@ -39,8 +41,8 @@ class RepeatComparison:
         The dimmest and the brightest repeat; None when they cannot be ordered or only one
         repeat has the channel. With equal values, the first repeat for both.
     fold
-        The brightest value divided by the dimmest (1.0 for equal values); None when there is
-        no ratio, which ``reason`` then explains.
+        The brightest value divided by the dimmest (1.0 for equal values; ``inf`` when the ratio
+        itself is past float64); None when there is no ratio, which ``reason`` then explains.
     reason
         ``""``, ``"fewer than 2 biological repeats"``, ``"not above 0"`` or ``"overflow"``.
     """
@@ -53,6 +55,16 @@ class RepeatComparison:
     highest: str | None = None
     fold: float | None = None
     reason: str = ""
+
+    def reaches(self, limit: float) -> bool:
+        """Return whether the repeats differ ``limit``-fold or more.
+
+        A ratio that equals ``limit`` but for rounding reaches it: the repeats' means are rounded
+        before they are divided (108.4 and 162.6 give 1.4999999999999998).
+        """
+        if self.fold is None:
+            return False
+        return self.fold >= limit or math.isclose(self.fold, limit, rel_tol=ROUNDING)
 
 
 def compare_repeats(summaries: Iterable[ImageSummary]) -> list[RepeatComparison]:

@@ -1342,7 +1342,7 @@ standard deviation is NumPy's of the values scaled by the power of two that brin
 into `[0.5, 1)`, scaled back (so the SD of fifteen 0 and one 1e-200 is 2.5e-201, not 0). Where
 NumPy's own computation neither underflows nor overflows these are its bits exactly. A robust
 deviation past the float64 range (or NaN) is said not assessable for the whole comparison
-(overflow, L39); a difference from the median past float64 makes only that image or repeat not
+(overflow, L39); a difference from the median past float64 makes only that image not
 assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
 and is flagged, as it always was. Where the robust deviation of values not all equal is
@@ -1377,7 +1377,7 @@ never left silent, so that no warning is not read as a check passed (owner decis
 | Code | Said when | Where |
 |---|---|---|
 | `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have exactly the same value (zero spread, issue #22, L39), or their spread or the image's distance from their median is past the float64 range (overflow, L39); `items` lists such images | One per condition, biological repeat, channel, statistic and reason |
-| `repeat_shift_not_assessable` | Fewer than 2 biological repeats of a condition have the channel (one note per condition and channel), or the repeats' values differ and one is 0 or negative (no ratio exists), or past the float64 range (overflow): one note per condition, channel and statistic. `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>`. Repeats whose values are exactly equal do not differ: no issue | One per condition, channel and reason |
+| `repeat_shift_not_assessable` | Fewer than 2 biological repeats of a condition have the channel (one note per condition and channel), or the repeats' values differ and one is 0 or negative (no ratio exists), or past the float64 range (overflow): one note per condition, channel and statistic. `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>`. Repeats whose values are exactly equal do not differ: no issue | One per condition and channel (fewer than 2 repeats), or per condition, channel and statistic |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
 The repeat check compares the biological repeats of one condition with each other (owner decision
@@ -1389,6 +1389,8 @@ brightest repeat is divided by the dimmest. The earlier rule (more than 3 robust
 the repeats' median) needed 4 repeats; on normal values without any shift it flagged at least one
 repeat in 22 % of sets of 4, and would have in 33 % of sets of 3.
 
+- A ratio that equals the limit is reported, also when rounding puts it just below (relative
+  difference up to 1e-12).
 - `p_high` is compared as well as `median`: for a stain that covers less than half of an image,
   such as nuclei, the median is background and cannot show a change of the stain.
 - The values hold the camera's offset and the background, so a ratio is lower than the stain's

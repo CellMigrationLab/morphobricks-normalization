@@ -78,6 +78,18 @@ def test_the_limit_itself_is_reported(ratio, reported):
     assert found(issues) == ([shift("c", "r00", "r01")] if reported else [])
 
 
+def test_an_exact_limit_lost_to_rounding_is_reported():
+    # Means 108.4 and 162.6: exactly 1.5, 1.4999999999999998 in float64 (review of #149).
+    images = [
+        replace(direct_summary(f"{r}/{i}.tif", 1), biological_repeat=r, median=(float(m),))
+        for r, medians in (("r1", [107, 109, 99, 115, 112]), ("r2", [165, 162, 162, 162, 162]))
+        for i, m in enumerate(medians)
+    ]
+    assert compare_repeats(images)[0].fold < 1.5
+    assert found(repeat_issues(intensity_checks(images))) == [shift("c", "r1", "r2")]
+    assert not compare_repeats(with_high([100, 149.9999], [9, 9]))[0].reaches(1.5)
+
+
 def test_the_limit_can_be_changed():
     summaries = with_high([100, 180], [500, 500])
     assert found(intensity_checks(summaries)) == [shift("c", "r00", "r01")]
@@ -92,7 +104,7 @@ def test_the_comparisons_are_given_as_data_whether_reported_or_not():
     summaries = with_high([100, 120, 110], [500, 250, 400])
     median, high = compare_repeats(reversed(summaries))
     assert (median.condition, median.channel, median.statistic) == ("c", "C0", "median")
-    assert median.values == {"r00": 100, "r01": 120, "r02": 110}
+    assert list(median.values.items()) == [("r00", 100), ("r01", 120), ("r02", 110)]
     assert (median.lowest, median.highest, median.fold) == ("r00", "r01", 1.2)
     assert (high.statistic, high.lowest, high.highest, high.fold) == ("p_high", "r01", "r00", 2.0)
     assert median.reason == high.reason == ""
@@ -115,6 +127,17 @@ def test_a_comparison_says_why_it_has_no_ratio(values, fold, reason):
     assert (found.fold, found.reason) == (fold, reason)
 
 
+def test_a_comparison_without_a_ratio_still_names_the_two_repeats():
+    (found_, _) = compare_repeats(with_high([4.0, -2.0, 9.0], [9.0] * 3))
+    assert (found_.lowest, found_.highest, found_.reason) == ("r01", "r02", "not above 0")
+
+
+def test_summaries_of_different_percentiles_are_not_compared():
+    first, second = with_high([1.0, 2.0], [9.0, 9.0])
+    with pytest.raises(ValueError, match="percentile"):
+        compare_repeats([first, replace(second, percentile=(2.0, 98.0))])
+
+
 def test_tight_repeats_are_not_reported_however_small_their_spread():
     # Robust deviations flagged a repeat 1 % away when the two others agreed closely.
     assert intensity_checks(with_high([107.0, 107.01, 108.2], [300.0, 300.1, 304.0])) == []
@@ -132,8 +155,8 @@ def test_a_condition_with_one_repeat_cannot_be_compared_and_says_so():
     assert note.severity == "info" and "reproducible" in note.action
     assert note.message == (
         "Condition 'control', channel C0: biological repeats cannot be compared (fewer than 2 "
-        "biological repeats): only '2024_05_01' has this channel. The images of one repeat do "
-        "not count as repeats."
+        "biological repeats): only '2024_05_01' has values in this channel. The images of one "
+        "repeat do not count as repeats."
     )
 
 
@@ -291,7 +314,10 @@ def _repeats_with_images(counts, value, condition="c"):
 def test_equal_image_medians_in_repeats_of_different_sizes_are_one_value():
     # np.mean([0.1] * 3) is 0.10000000000000002, one float step from 0.1: equal medians give that
     # median exactly, so no ratio is made of rounding.
-    assert intensity_checks(_repeats_with_images([3] + [2] * 15, 0.1)) == []
+    summaries = _repeats_with_images([3] + [2] * 15, 0.1)
+    assert intensity_checks(summaries) == []
+    assert set(compare_repeats(summaries)[0].values.values()) == {0.1}
+    assert compare_repeats(summaries)[0].fold == 1.0
 
 
 def test_an_image_among_exactly_equal_others_is_not_judged_by_rounding():

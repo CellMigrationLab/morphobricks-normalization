@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from .issues import (
     IMAGE_OUTLIER_NOT_ASSESSABLE,
     INFO,
@@ -10,7 +12,6 @@ from .issues import (
     WARNING,
     Issue,
 )
-from .stable_spread import Exact
 
 OUTLIER_ACTION = (
     "Look at the image: an image far from the others of its biological repeat may be out of "
@@ -19,8 +20,9 @@ OUTLIER_ACTION = (
     "difference is real, no action is needed."
 )
 SHIFT_ACTION = (
-    "Check whether this biological repeat was prepared or acquired differently from the others "
-    "(staining, exposure, laser power, microscope settings). The biological-repeat scope "
+    "Check whether the biological repeats were prepared or acquired differently (staining, "
+    "exposure, laser power, microscope settings). If the same repeat differs in every condition, "
+    "the day or the staining is more likely than the treatment. The biological-repeat scope "
     "applies one rescaling per biological repeat, shared by its conditions, which reduces "
     "intensity differences between repeats but does not guarantee they vanish; if the repeat "
     "cannot be compared with the others, exclude it. If the difference is expected, no action "
@@ -89,118 +91,75 @@ def _unassessed_images(where: tuple[str, str, str, str, int], paths: list[str], 
     )
 
 
-def zero_spread_repeats(condition: str, channel: str, repeats: list[str], value: float) -> Issue:
-    """Return the note that every repeat of a condition has the same value (issue #22)."""
-    return Issue(
-        INFO,
-        REPEAT_SHIFT_NOT_ASSESSABLE,
-        f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
-        f"cannot be assessed (zero spread): the {len(repeats)} biological repeats with this "
-        f"channel all have the value {number_text(value)} (the mean of their image medians), so "
-        "there is no spread to measure a shift in (median absolute deviation and standard "
-        "deviation both 0).",
-        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
-        action=ZEROSPREAD_ACTION,
-        channel=channel,
-    )
-
-
-def overflowing_repeats(condition: str, channel: str, repeats: list[str]) -> Issue:
-    """Return the note that a condition's repeat values or their spread overflow float64."""
-    return Issue(
-        INFO,
-        REPEAT_SHIFT_NOT_ASSESSABLE,
-        f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
-        f"cannot be assessed (overflow): for the {len(repeats)} biological repeats with this "
-        "channel, the mean of a repeat's image medians or the spread of those means exceeds the "
-        "largest float64, so no deviation can be measured.",
-        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
-        action=ZEROSPREAD_ACTION,
-        channel=channel,
-    )
+FEW_REPEATS = "fewer than 2 biological repeats"
+NOT_ABOVE_0 = "not above 0"
+OVERFLOW = "overflow"
+# Why the repeats of a condition have no ratio (``RepeatComparison.reason``), as the notes say it.
 
 
 def repeat_shift(
-    where: tuple[str, str, int, float],
-    repeat: str,
-    value: float,
-    n: int,
-    typical: float,
-    deviation: float,
-    from_sd: bool,
-    exact: Exact | None = None,
+    where: tuple[str, str, str, float],
+    values: Mapping[str, float],
+    named: tuple[str, str],
+    fold: float,
 ) -> Issue:
-    """Return the ``repeat_intensity_shift`` warning of one repeat.
+    """Return the ``repeat_intensity_shift`` warning of one condition, channel and statistic.
 
-    ``where`` is the condition, channel, number of repeats and limit; ``n`` the repeat's image
-    count; ``typical`` the median of the repeats' values. ``exact``: the judgement in rational
-    arithmetic of a deviation below float64's normal range (ChatGPT bz B1).
+    ``where`` is the condition, channel, statistic and limit; ``values`` each repeat's value;
+    ``named`` the dimmest and the brightest repeat.
     """
-    condition, channel, count, limit = where
-    distance, shown = abs(value - typical) / deviation, number_text(deviation)
-    if exact is not None:
-        distance, shown, from_sd = exact.distance, exact.deviation_text, exact.from_sd
-    scale = (
-        ", the standard deviation of the repeats' values, since their median absolute deviation "
-        "is 0"
-        if from_sd
-        else ""
-    )
+    condition, channel, name, limit = where
+    low, top = named
+    every = ", ".join(f"'{repeat}' {number_text(value)}" for repeat, value in values.items())
     return Issue(
         WARNING,
         REPEAT_INTENSITY_SHIFT,
-        f"Biological repeat '{repeat}' of condition '{condition}', channel {channel}: the mean of "
-        f"its {n} image medians, {number_text(value)}, is "
-        f"{distance:.3g} robust deviations from {number_text(typical)}, "
-        f"the median of the {count} biological repeats of '{condition}' with this channel, each "
-        f"the mean of its image medians (robust deviation {shown}{scale}; limit "
-        f"{limit:g}).",
-        items=(f"{condition}/{repeat}",),
+        f"Condition '{condition}', channel {channel}: the {name} differs {fold:.3g}-fold between "
+        f"biological repeats, from {number_text(values[low])} in '{low}' to "
+        f"{number_text(values[top])} in '{top}' (limit {limit:g}-fold). Each is the mean of its "
+        f"images' values: {every}.",
+        items=(f"{condition}/{low}", f"{condition}/{top}"),
         action=SHIFT_ACTION,
         channel=channel,
     )
 
 
-def overflowing_repeat_gaps(
-    condition: str, channel: str, repeats: list[str], n: int, typical: str
+def unmeasured_repeats(
+    condition: str, channel: str, name: str, values: Mapping[str, float], reason: str
 ) -> Issue:
-    """Return the note naming the repeats whose distance from the median is past float64.
-
-    Only these repeats are not assessable; the other repeats of the condition are judged
-    (ChatGPT bt B1).
-    """
-    k = len(repeats)
+    """Return the note that repeats have no ratio, ``reason`` ``not above 0`` or ``overflow``."""
+    why = (
+        "the mean of a repeat's images exceeds the largest float64"
+        if reason == OVERFLOW
+        else "a repeat's value is 0 or negative, and a ratio needs values above 0"
+    )
     return Issue(
         INFO,
         REPEAT_SHIFT_NOT_ASSESSABLE,
-        f"Condition '{condition}', channel {channel}: whether {k} of its {n} biological repeats "
-        f"{'is' if k == 1 else 'are'} shifted cannot be assessed (overflow): the distance of "
-        f"{'its value' if k == 1 else 'their values'} (the mean of the image medians) from "
-        f"{typical}, the median of the repeats' values, exceeds the largest float64, so it "
-        "cannot be measured in robust deviations. The other repeats are judged.",
-        items=tuple(f"{condition}/{repeat}" for repeat in repeats),
-        action=ZEROSPREAD_ACTION,
+        f"Condition '{condition}', channel {channel}: whether the {name} differs between the "
+        f"{len(values)} biological repeats cannot be assessed ({reason}): {why}.",
+        items=tuple(f"{condition}/{repeat}" for repeat in values),
+        action=(
+            "No action is needed to continue. Compare the repeats' image summaries by eye. Values "
+            "of 0 or below are expected after a background subtraction, or where most of an image "
+            "is empty."
+        ),
         channel=channel,
     )
 
 
-def few_repeats(condition: str, channel: str, repeats: list[str], minimum: int) -> Issue:
-    """Return the note that a condition has fewer than ``minimum`` repeats with ``channel``."""
-    n = len(repeats)
+def few_repeats(condition: str, channel: str, repeats: list[str]) -> Issue:
+    """Return the note that only one biological repeat of a condition has ``channel``."""
     return Issue(
         INFO,
         REPEAT_SHIFT_NOT_ASSESSABLE,
-        f"Condition '{condition}', channel {channel}: whether a biological repeat is shifted "
-        f"cannot be assessed (fewer than {minimum} biological repeats): only {n} biological "
-        f"repeat{'s' if n != 1 else ''} of the condition {'have' if n != 1 else 'has'} this "
-        "channel. The biological repeat is the unit of replication; the images of one repeat "
-        "do not count as repeats.",
+        f"Condition '{condition}', channel {channel}: biological repeats cannot be compared "
+        f"({FEW_REPEATS}): only '{repeats[0]}' has values in this channel. The images of "
+        "one repeat do not count as repeats.",
         items=tuple(f"{condition}/{repeat}" for repeat in repeats),
         action=(
-            "No action is needed to continue. The biological repeats of a condition are compared "
-            f"once at least {minimum} of them have the channel; until then, compare the repeats' "
-            "image summaries by eye, and acquire more biological repeats if the repeats must be "
-            "checked."
+            "No action is needed to continue. With one biological repeat, a difference between "
+            "conditions cannot be shown to be reproducible."
         ),
         channel=channel,
     )

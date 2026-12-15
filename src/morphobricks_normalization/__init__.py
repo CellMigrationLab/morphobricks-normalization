@@ -59,6 +59,7 @@ from .records import (
     make_plane_id,
     parse_plane_id,
 )
+from .repeat_comparison import RepeatComparison, compare_repeats
 from .rgb import apply_rgb, rgb_percentile
 from .scopes import group_key, group_name, scope_groups
 from .settings import MethodNotAllowedError, NormalizationSettings, check_settings
@@ -112,6 +113,7 @@ __all__ = [
     "PooledHistogram",
     "PooledStatistics",
     "RangeCheck",
+    "RepeatComparison",
     "TimeSeriesError",
     "UnsupportedDtypeError",
     "WeightedHistogram",
@@ -122,6 +124,7 @@ __all__ = [
     "check_channel_ids",
     "check_measurements",
     "check_settings",
+    "compare_repeats",
     "compute_block_histogram",
     "compute_plane_histogram",
     "content_sha256",

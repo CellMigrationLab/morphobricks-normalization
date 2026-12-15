@@ -7,8 +7,9 @@ objects alone:
     An image's median or high percentile in a channel is far from the other
     images of its condition and biological repeat.
 ``repeat_intensity_shift``
-    A biological repeat's value (the mean of its image medians) stands out from
-    the values of all the repeats of its condition (issue #21).
+    Two biological repeats of one condition differ ``repeat_fold_limit``-fold or
+    more in their mean image median or high percentile (owner decision of
+    15 December 2026).
 ``saturated_image``
     Too many pixels at the pixel type's maximum.
 ``no_intensity_spread``
@@ -19,12 +20,12 @@ reported. "Far" is measured in robust deviations, ``MAD × 1.482602218505602``
 of the values compared with, around their median, and their standard deviation
 (``ddof=1``) where the MAD is 0 (:func:`_robust_sd`, issue #22). An image
 is compared with the other images of its group, and a group with fewer than
-``min_images`` images is skipped (N53). The repeat check mirrors MorphoCoverage's
-rules (commit 3173588; owner decision of 6 December 2026): the biological repeat
-is the unit of replication, its value the mean of its images' medians, and a
-repeat is judged among all the repeats of its condition (the Hampel identifier
-of ``retrospective.inspection.stands_out``), only with at least ``MIN_REPEATS_JUDGED``
-(4) repeats having the channel. Each finding is one
+``min_images`` images is skipped (N53). The repeat check compares the biological
+repeats themselves: a repeat's value is the mean of its images' values, and the
+brightest repeat is divided by the dimmest, from two repeats on. No spread among
+repeats is estimated: two or three values cannot give one (of four normal values
+the earlier robust-deviation rule flagged one in 22 % of cases without any shift).
+Each finding is one
 :class:`~morphobricks_normalization.issues.Issue` naming the image or repeat,
 the channel by its canonical ID (also in ``Issue.channel``), the value and the
 group value (N52).
@@ -36,8 +37,8 @@ silent (owner decision of 6 December 2026):
     The other images of a group all have the same value (MAD and SD 0), so an
     image cannot be judged; no scale is invented (issue #22).
 ``repeat_shift_not_assessable``
-    Fewer than ``MIN_REPEATS_JUDGED`` biological repeats of a condition have the
-    channel, or all have the same value, so no repeat is judged.
+    Fewer than ``MIN_REPEATS_JUDGED`` (2) biological repeats of a condition have the
+    channel, or a repeat's value is not above 0 or past float64, so no ratio exists.
 ``saturation_not_assessable``
     An integer image's saturated fraction is unknown because the pixel type's
     maximum shares a bin with lower values (issue #112). Float images have no
@@ -58,6 +59,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .check_texts import (
+    FEW_REPEATS,
     OUTLIER_ACTION,
     SATURATED_ACTION,
     SATURATION_UNKNOWN_ACTION,
@@ -67,11 +69,9 @@ from .check_texts import (
     number_text,
     ordinal,
     overflowing_images,
-    overflowing_repeat_gaps,
-    overflowing_repeats,
     repeat_shift,
+    unmeasured_repeats,
     zero_spread_images,
-    zero_spread_repeats,
 )
 from .dtypes import is_integer
 from .intensity_settings import IntensityCheckSettings
@@ -86,15 +86,16 @@ from .issues import (
     Issue,
 )
 from .normalization import NORMAL_CONSISTENCY
-from .stable_spread import LOST, exact_comparison, mad_lost, mean, needs_exact
+from .repeat_comparison import MIN_REPEATS_JUDGED as MIN_REPEATS_JUDGED  # the checks' constant
+from .repeat_comparison import (
+    channel_ids,
+    compare_repeats,
+    summary_value,
+)
+from .stable_spread import LOST, exact_comparison, mad_lost, needs_exact
 from .stable_spread import median as _median
 from .stable_spread import medians_without as _medians_without
 from .summaries import ImageSummary, check_same_percentiles, summary_order
-
-# Fewest biological repeats with a channel among which a shifted repeat is looked for: with fewer,
-# one of the two others sets the spread. MorphoCoverage's INFLUENCE_MIN_FIELDS (commit 3173588,
-# retrospective/inspection.py), mirrored here (owner decision of 6 December 2026).
-MIN_REPEATS_JUDGED = 4
 
 
 def intensity_checks(
@@ -116,9 +117,9 @@ def intensity_checks(
         One per finding, in this order: image outliers, repeat shifts, saturated
         images, images without spread; each sorted by condition, biological
         repeat, image and channel. Then the ``"info"`` issues of the checks that
-        could not be made, in the same order: images and repeats whose comparison has
-        zero spread, conditions and channels with too few biological repeats, then
-        images of unknown saturation.
+        could not be made, in the same order: images whose comparison has zero
+        spread, biological repeats that have no ratio or nothing to be compared with,
+        then images of unknown saturation.
         Empty when nothing is found and every check could be made.
     """
     settings = IntensityCheckSettings() if settings is None else settings
@@ -189,14 +190,14 @@ def _image_outliers(
     found, notes = [], []
     for (condition, repeat), members in groups.items():
         high = f"{ordinal(members[0].percentile[1])} percentile"
-        for channel in _channel_ids(members):
+        for channel in channel_ids(members):
             for order, (statistic, name) in enumerate(
                 (("median", "median intensity"), ("p_high", high))
             ):
                 present = [
                     (s, value)
                     for s in members
-                    if (value := _value(s, statistic, channel)) is not None
+                    if (value := summary_value(s, statistic, channel)) is not None
                 ]
                 if len(present) < settings.min_images:
                     continue
@@ -256,93 +257,32 @@ def _outlier(
     )
 
 
-def _repeat_values(
-    repeats: dict[str, list[ImageSummary]], channel: str
-) -> dict[str, tuple[float, int]]:
-    """Return each repeat's mean of its image medians in ``channel`` and its image count.
-
-    Repeats without the channel are left out. Equal medians give that median exactly, not their
-    rounded mean (``np.mean([0.1] * 3)`` is 0.10000000000000002; L39). Finite medians give a finite
-    mean (:func:`.mean`, ca B1); an inf median inf or NaN: not assessable (:func:`_repeat_shifts`).
-    """
-    values: dict[str, tuple[float, int]] = {}
-    for repeat, members in repeats.items():
-        medians = [v for s in members if (v := _value(s, "median", channel)) is not None]
-        if medians and min(medians) == max(medians):  # exactly that value, unrounded (L39)
-            values[repeat] = (float(medians[0]), len(medians))
-        elif medians:
-            with np.errstate(over="ignore"):
-                values[repeat] = (mean(medians), len(medians))
-    return values
-
-
 def _repeat_shifts(
     summaries: list[ImageSummary], settings: IntensityCheckSettings
 ) -> tuple[list[Issue], list[Issue]]:
     """Return the ``repeat_intensity_shift`` warnings and the ``repeat_shift_not_assessable`` notes.
 
-    The biological repeat is the unit of replication (MorphoCoverage commit 3173588,
-    ``sampling_unit/contrast_repeats.py``): per condition and channel ID, each repeat's value is
-    the mean of its images' medians (images without the channel left out), and a repeat is
-    reported when its value stands out from all the repeats' values of the condition, as
-    MorphoCoverage's ``retrospective.inspection.stands_out`` judges it: more than
-    ``outlier_limit`` times their robust SD (:func:`_robust_sd`) from their median. With fewer
-    than ``MIN_REPEATS_JUDGED`` repeats having the channel, no repeat is judged and one note says
-    so.
+    A condition is reported when its brightest repeat is ``repeat_fold_limit`` times its dimmest
+    or more (:func:`compare_repeats`). The issue names these two repeats; which of them is
+    unusual is not decided. One note per condition and channel says that fewer than
+    ``MIN_REPEATS_JUDGED`` repeats have it.
     """
-    conditions: dict[str, dict[str, list[ImageSummary]]] = {}
-    for summary in summaries:
-        repeats = conditions.setdefault(summary.condition, {})
-        repeats.setdefault(summary.biological_repeat, []).append(summary)
     issues, notes = [], []
-    for order, (condition, repeats) in enumerate(conditions.items()):
-        channels = _channel_ids([s for members in repeats.values() for s in members])
-        for channel in channels:
-            values = _repeat_values(repeats, channel)
-            if not values:
-                continue  # No image of the condition has finite pixels in it: unchecked_channels.
-            if len(values) < MIN_REPEATS_JUDGED:
-                notes.append(few_repeats(condition, channel, list(values), MIN_REPEATS_JUDGED))
-                continue
-            array = np.array([value for value, _ in values.values()])
-            with np.errstate(over="ignore", invalid="ignore"):
-                deviation, from_sd = _robust_sd(array)
-            if not (np.isfinite(array).all() and np.isfinite(deviation)):
-                notes.append(overflowing_repeats(condition, channel, list(values)))
-                continue
-            if deviation == 0:  # every value exactly the same (:func:`_robust_sd`)
-                notes.append(zero_spread_repeats(condition, channel, list(values), array[0]))
-                continue
-            typical = _median(array)
-            with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-                gaps = np.abs(array - typical)
-                distances = gaps / deviation
-            # A difference past float64 makes only that repeat not assessable; the others are
-            # judged (ChatGPT bt B1). An overflowing ratio of a finite gap is still flagged.
-            unassessable = [r for r, gap in zip(values, gaps, strict=True) if not np.isfinite(gap)]
-            if unassessable:
-                notes.append(
-                    overflowing_repeat_gaps(
-                        condition, channel, unassessable, len(values), number_text(typical)
-                    )
-                )
-            stands_out = np.isfinite(gaps) & (distances > settings.outlier_limit)
-            below_normal = needs_exact(deviation, partial(np.asarray, array), NORMAL_CONSISTENCY)
-            for (repeat, (value, n)), flagged in zip(values.items(), stands_out, strict=True):
-                exact = None  # a deviation below float64's normal range: judged exactly (bz, ca)
-                if below_normal and math.isfinite(abs(value - typical)):
-                    exact = exact_comparison(
-                        value, array, settings.outlier_limit, NORMAL_CONSISTENCY
-                    )
-                    flagged = exact.beyond
-                if not flagged:
-                    continue
-                where = (condition, channel, len(values), settings.outlier_limit)
-                issue = repeat_shift(where, repeat, value, n, typical, deviation, from_sd, exact)
-                issues.append(((order, list(repeats).index(repeat), channel), issue))
-    # Condition by condition, repeat by repeat, then channel by channel.
-    issues.sort(key=lambda item: item[0])
-    return [issue for _, issue in issues], notes
+    for found in compare_repeats(summaries):
+        median = found.statistic == "median"
+        name = "median intensity" if median else f"{ordinal(summaries[0].percentile[1])} percentile"
+        if found.reason == FEW_REPEATS:
+            if median:  # once per channel: both statistics have the same repeats
+                notes.append(few_repeats(found.condition, found.channel, list(found.values)))
+        elif found.fold is None:
+            where = (found.condition, found.channel, name)
+            notes.append(unmeasured_repeats(*where, found.values, found.reason))
+        elif found.reaches(settings.repeat_fold_limit):
+            where = (found.condition, found.channel, name, settings.repeat_fold_limit)
+            issues.append(
+                repeat_shift(where, found.values, (found.lowest, found.highest), found.fold)
+            )
+    return issues, notes
 
 
 def _saturated_images(
@@ -586,15 +526,3 @@ def _leave_one_out_sorted(values: list[float], limit: float) -> list[_Beyond | s
         others = partial(np.delete, array, i)
         found.append(_beyond(value, float(reference[i]), deviation, from_sd, limit, others))
     return found
-
-
-def _channel_ids(summaries: list[ImageSummary]) -> list[str]:
-    """Every channel ID of ``summaries``, sorted."""
-    return sorted({channel for s in summaries for channel in s.channels})
-
-
-def _value(summary: ImageSummary, statistic: str, channel: str) -> float | None:
-    """``summary``'s value of ``statistic`` for ``channel``; None when absent or blank."""
-    if channel not in summary.channels:
-        return None
-    return getattr(summary, statistic)[summary.channels.index(channel)]

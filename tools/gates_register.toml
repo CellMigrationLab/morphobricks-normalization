@@ -184,8 +184,14 @@ edge_rules = "0.0 for a single value or identical values"
 [[math]]
 name = "_repeat_shifts"
 home = "morphobricks_normalization.checks"
-what = "biological repeats (each the mean of its image medians) that stand out among all repeats of a condition: |x - median| > outlier_limit x _robust_sd (MorphoCoverage 3173588 stands_out)"
-edge_rules = "fewer than MIN_REPEATS_JUDGED repeats with the channel: not judged, one info note"
+what = "the repeat_intensity_shift warnings: the ratios of compare_repeats from repeat_fold_limit up (owner decision of 15 December 2026)"
+edge_rules = "a comparison without a ratio gives an info note"
+
+[[math]]
+name = "compare_repeats"
+home = "morphobricks_normalization.repeat_comparison"
+what = "brightest over dimmest biological repeat of a condition, each the mean of its images' medians or high percentiles"
+edge_rules = "fewer than MIN_REPEATS_JUDGED repeats with the channel, or a value not above 0 or not finite: no ratio, the reason given; equal values: 1"
 
 [[math]]
 name = "_compare"
@@ -225,10 +231,10 @@ value = 1.482602218505602
 
 [[constants]]
 name = "MIN_REPEATS_JUDGED"
-home = "morphobricks_normalization.checks"
-value = 4
+home = "morphobricks_normalization.repeat_comparison"
+value = 2
 scan_value = false
-why = "4 is too common (array ranks, axis counts) to tell apart from the repeat minimum; mirrors MorphoCoverage INFLUENCE_MIN_FIELDS (owner decision of 6 December 2026)"
+why = "2 is too common (array ranks, axis counts) to tell apart from the repeat minimum (owner decision of 15 December 2026)"
 
 [[constants]]
 name = "EPSILON"

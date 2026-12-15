@@ -462,6 +462,7 @@ request = resolve_normalization_request({"method": "zscore", "scope": "fov"})  #
 summaries = image_summaries(records, percentile=(1.0, 99.8))  # §7.1
 row = summaries[0].to_row()                              # dict of the §7.1 columns
 issues = intensity_checks(summaries, settings=None)      # §7.2, IntensityCheckSettings
+compared = compare_repeats(summaries)                    # §7.2, list of RepeatComparison
 histogram, check = histogram_with_range_check(blocks, dtype, settings=HistogramSettings())
 issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 ```
@@ -479,7 +480,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
 | `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote stays readable by `load_settings` (§8.3). |
-| `image_summaries`, `saturated_count`, `intensity_checks` | §7. |
+| `image_summaries`, `saturated_count`, `intensity_checks`, `compare_repeats` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
@@ -1341,7 +1342,7 @@ standard deviation is NumPy's of the values scaled by the power of two that brin
 into `[0.5, 1)`, scaled back (so the SD of fifteen 0 and one 1e-200 is 2.5e-201, not 0). Where
 NumPy's own computation neither underflows nor overflows these are its bits exactly. A robust
 deviation past the float64 range (or NaN) is said not assessable for the whole comparison
-(overflow, L39); a difference from the median past float64 makes only that image or repeat not
+(overflow, L39); a difference from the median past float64 makes only that image not
 assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
 and is flagged, as it always was. Where the robust deviation of values not all equal is
@@ -1365,7 +1366,7 @@ rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).
 | Code | Fires when | Setting, default |
 |---|---|---|
 | `image_intensity_outlier` | An image's `median` or `p_high` in a channel is more than `outlier_limit` robust deviations from the median of the other images of the same condition and biological repeat | `outlier_limit` 3.0; groups with fewer than `min_images` images are skipped (`min_images` 5, **Provisional**; this check only) |
-| `repeat_intensity_shift` | In one condition and channel, a biological repeat's value, the mean of its images' `median` values (images without the channel left out), is more than `outlier_limit` robust deviations of all the repeats' values of the condition from their median (`|x - median| > outlier_limit × robust deviation`) | `outlier_limit` 3.0; needs at least `MIN_REPEATS_JUDGED` = 4 biological repeats with the channel in the condition, whatever their number of images (`min_images` does not apply) |
+| `repeat_intensity_shift` | In one condition and channel, the brightest biological repeat is `repeat_fold_limit` times the dimmest or more, in `median` or in `p_high`; a repeat's value is the mean of its images' values (images without the channel left out). `items` names the dimmest, then the brightest | `repeat_fold_limit` 1.5; needs at least `MIN_REPEATS_JUDGED` = 2 biological repeats with the channel, whatever their number of images (`min_images` and `outlier_limit` do not apply) |
 | `saturated_image` | `saturated_fraction` above `saturation_limit` in a channel | `saturation_limit` 0.01 |
 | `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
 
@@ -1376,23 +1377,33 @@ never left silent, so that no warning is not read as a check passed (owner decis
 | Code | Said when | Where |
 |---|---|---|
 | `image_outlier_not_assessable` | An image's `median` or `p_high` cannot be judged because the other images of its group all have exactly the same value (zero spread, issue #22, L39), or their spread or the image's distance from their median is past the float64 range (overflow, L39); `items` lists such images | One per condition, biological repeat, channel, statistic and reason |
-| `repeat_shift_not_assessable` | Fewer than 4 biological repeats of a condition have the channel, so whether one is shifted cannot be assessed (fewer than 4 biological repeats), or every repeat has exactly the same value (zero spread, issue #22, L39), or a repeat's value or their spread is past the float64 range (overflow, L39): `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>`. Or a repeat's distance from their median is past the float64 range (overflow, ChatGPT bt B1): `items` lists only those repeats, and the others are judged | One per condition and channel and reason |
+| `repeat_shift_not_assessable` | Fewer than 2 biological repeats of a condition have the channel (one note per condition and channel), or the repeats' values differ and one is 0 or negative (no ratio exists), or past the float64 range (overflow): one note per condition, channel and statistic. `items` lists the condition's repeats with the channel as `<condition>/<biological repeat>`. Repeats whose values are exactly equal do not differ: no issue | One per condition and channel (fewer than 2 repeats), or per condition, channel and statistic |
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
-The repeat check mirrors MorphoCoverage's rules (MorphoCoverage commit 3173588; owner decision of
-6 December 2026, issue #21; normalization does not import MorphoCoverage, which is downstream of
-it, ADR 0004). The biological repeat is the unit of replication
-(`sampling_unit/contrast_repeats.py`): a repeat's value is the mean of its fields, so a repeat of
-50 images weighs as much as a repeat of one, and the images of one repeat are never counted as
-repeats. A repeat is judged among all the repeats of its condition, itself included, with the
-Hampel identifier of `retrospective.inspection.stands_out` (spread `INFLUENCE_SPREAD` = 3.0, here
-`outlier_limit`), and its robust deviation is `robust_sd(values, "detector")` of
-`_robust_sd.py`: `MAD × 1.482602218505602`, and the standard deviation (`ddof=1`) of the same
-values where the MAD is 0 (most values tied). Groups of fewer than `INFLUENCE_MIN_FIELDS` = 4
-are not judged (`MIN_REPEATS_JUDGED`). The rule lives in `checks._robust_sd` and should later move to
-one shared home named by MorphoBricks-Spec.
+The repeat check compares the biological repeats of one condition with each other (owner decision
+of 15 December 2026; it replaces the rule of 6 December 2026, issue #21, which mirrored
+MorphoCoverage's). The biological repeat is the unit: a repeat of 50 images weighs as much as a
+repeat of one, and the images of one repeat are never counted as repeats. Most experiments have
+two or three repeats, too few to estimate how much repeats vary, so no spread is estimated: the
+brightest repeat is divided by the dimmest. The earlier rule (more than 3 robust deviations from
+the repeats' median) needed 4 repeats; on normal values without any shift it flagged at least one
+repeat in 22 % of sets of 4, and would have in 33 % of sets of 3.
 
-Each finding is one `Issue` (N52): one per image or repeat, channel and compared value (an
+- A ratio that equals the limit is reported, also when rounding puts it just below (relative
+  difference up to 1e-12).
+- `p_high` is compared as well as `median`: for a stain that covers less than half of an image,
+  such as nuclei, the median is background and cannot show a change of the stain.
+- The values hold the camera's offset and the background, so a ratio is lower than the stain's
+  own change. It depends on the offset and is not a measure of it.
+- The check names two repeats that differ, never which one is unusual, nor why.
+- Conditions are never compared with each other here.
+
+`compare_repeats(summaries)` returns these comparisons before any limit, one `RepeatComparison`
+per condition, channel and statistic (`median`, `p_high`): each repeat's value, the dimmest and the
+brightest repeat and the `fold`, or why there is none (`reason`). The check is made from them, so
+a calling brick can show every comparison without computing a ratio of its own.
+
+Each finding is one `Issue` (N52): one per image, or condition's repeats, channel and compared value (an
 image whose median and high percentile are both outliers gives two). Its message names the
 image or repeat, the channel (its ID), the value and the group value it was compared with, or
 the limit; `items` holds the image's `source_relative_path`, or `<condition>/<biological

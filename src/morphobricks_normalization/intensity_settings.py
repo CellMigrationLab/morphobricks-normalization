@@ -12,7 +12,7 @@ from ._version import __version__
 from .float_text import positive_zero
 from .parameter_checks import checked_number
 
-_KEYS = ("library_version", "outlier_limit", "saturation_limit", "min_images")
+_KEYS = ("library_version", "outlier_limit", "saturation_limit", "min_images", "repeat_fold_limit")
 
 
 @dataclass(frozen=True)
@@ -22,15 +22,18 @@ class IntensityCheckSettings:
     Attributes
     ----------
     outlier_limit
-        Robust deviations beyond which an image or biological repeat is
-        reported; default 3.0 (MorphoCoverage's ``INFLUENCE_SPREAD``).
+        Robust deviations beyond which an image is reported; default 3.0 (MorphoCoverage's
+        ``INFLUENCE_SPREAD``).
     saturation_limit
         Fraction of saturated pixels above which an image is reported, from 0
         (any saturated pixel) to below 1; default 0.01.
     min_images
         Fewest images of a condition and biological repeat the outlier check
-        needs; default 5 (**Provisional**, plan §13). The repeat check needs
-        ``MIN_REPEATS_JUDGED`` (4) biological repeats instead, whatever their images.
+        needs; default 5 (**Provisional**, plan §13). The repeat check needs two
+        biological repeats instead, whatever their images.
+    repeat_fold_limit
+        Brightest biological repeat of a condition divided by the dimmest, from which
+        the two are reported; above 1; default 1.5 (owner decision of 15 December 2026).
 
     Raises
     ------
@@ -41,6 +44,7 @@ class IntensityCheckSettings:
     outlier_limit: float = 3.0
     saturation_limit: float = 0.01
     min_images: int = 5
+    repeat_fold_limit: float = 1.5
 
     def __post_init__(self) -> None:
         outlier_limit = checked_number(self.outlier_limit, "outlier_limit")
@@ -63,9 +67,16 @@ class IntensityCheckSettings:
                 f"min_images must be at least 2, since an image is compared with the others; "
                 f"got {min_images}."
             )
+        repeat_fold_limit = checked_number(self.repeat_fold_limit, "repeat_fold_limit")
+        if not repeat_fold_limit > 1:
+            raise ValueError(
+                "repeat_fold_limit must be above 1 (1.5 reports a repeat 1.5 times as bright as "
+                f"another); got {self.repeat_fold_limit!r}."
+            )
         object.__setattr__(self, "outlier_limit", outlier_limit)
         object.__setattr__(self, "saturation_limit", saturation_limit)
         object.__setattr__(self, "min_images", int(min_images))
+        object.__setattr__(self, "repeat_fold_limit", repeat_fold_limit)
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-compatible limits, for the calling brick's run configuration (``-0.0`` as 0.0)."""
@@ -74,6 +85,7 @@ class IntensityCheckSettings:
             "outlier_limit": self.outlier_limit,
             "saturation_limit": positive_zero(self.saturation_limit),
             "min_images": self.min_images,
+            "repeat_fold_limit": self.repeat_fold_limit,
         }
 
     @classmethod

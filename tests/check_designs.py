@@ -10,6 +10,7 @@ from morphobricks_normalization import (
     PlaneRecord,
     compute_plane_histogram,
     image_summaries,
+    intensity_checks,
 )
 
 # Every simulated image has the same intensity ramp around its level, so its
@@ -132,3 +133,23 @@ def records_of(planes, bin_count=None, condition="control", repeat="rep1"):
         )
         for i, p in enumerate(planes)
     ]
+
+
+def judged_among(value, values, settings=None):
+    """The outlier finding of ``value`` judged among all ``values``, by the image check; or None.
+
+    One image per value and one more holding ``value``: the others of that last image are exactly
+    ``values``.
+    """
+    images = [
+        replace(direct_summary(f"img{i:02d}.tif", 1), median=(float(v),), p_high=(5.0,))
+        for i, v in enumerate([*values, value])
+    ]
+    last = images[-1].source_relative_path
+    issues = [i for i in intensity_checks(images, settings) if i.items == (last,)]
+    return next((i for i in issues if i.code == "image_intensity_outlier"), None)
+
+
+def beyond_among(values, settings=None):
+    """The indices of ``values`` that the outlier rule puts beyond the limit among them all."""
+    return [j for j, v in enumerate(values) if judged_among(v, values, settings) is not None]

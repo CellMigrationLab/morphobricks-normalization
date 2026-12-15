@@ -188,12 +188,15 @@ def test_checks_match_a_direct_implementation():
     # §7.2 written out with NumPy.
     rng = np.random.default_rng(5)
     settings = IntensityCheckSettings(outlier_limit=2.5, saturation_limit=0.02, min_images=4)
-    for _ in range(20):
+    shifted = 0
+    for number in range(40):
+        base = 4.0 * (number % 3)  # 0: values of 0 and below, whose ratio is not assessable
         summaries = []
         for condition in ("a", "b"):
             for repeat in ("r1", "r2", "r3", "r4", "r5", "r6")[: rng.integers(1, 7)]:
                 for index in range(rng.integers(1, 8)):
-                    median = np.round(rng.standard_t(2, size=2) + 3 * (repeat == "r2"), 1)
+                    noise = rng.standard_t(2, size=2) / (1 + base)
+                    median = np.round(base + noise + 3 * (repeat == "r2"), 1)
                     high = median + np.round(np.abs(rng.standard_t(2, size=2)), 1)
                     low = np.where(rng.random(2) < 0.1, high, median - 1)
                     summaries.append(
@@ -214,10 +217,14 @@ def test_checks_match_a_direct_implementation():
                     )
         expected = direct_checks(summaries, settings)
         assert found(intensity_checks(summaries, settings)) == expected
+        shifted += sum(code == "repeat_intensity_shift" for code, _, _ in expected)
+    assert shifted > 10
 
 
 def direct_checks(summaries, settings):
     def beyond(value, others):
+        if others and min(others) == max(others):
+            return "zero"  # exactly equal: np.std of them may round to about 1e-17 (L39)
         reference = np.median(others)
         deviation = NORMAL_CONSISTENCY * np.median(np.abs(np.subtract(others, reference)))
         if not deviation > 0:  # issue #22: the SD where the MAD is 0, else not assessable
@@ -226,7 +233,7 @@ def direct_checks(summaries, settings):
             return "zero"
         return abs(value - reference) / deviation > settings.outlier_limit
 
-    outliers, shifts, saturated, spread = [], [], [], []
+    outliers, saturated, spread = [], [], []
     image_notes = {}
     for s in summaries:
         group = [
@@ -255,9 +262,8 @@ def direct_checks(summaries, settings):
         for (_, _, c, _), paths in sorted(image_notes.items())
     ]
     repeat_shifts, repeat_notes = direct_repeats(summaries, settings)
-    shifts += repeat_shifts
     notes += repeat_notes
-    shifts = [("repeat_intensity_shift", (item,), c) for item, c in sorted(shifts)]
+    shifts = [("repeat_intensity_shift", items, c) for items, c in repeat_shifts]
     return [
         (code, items, f"C{c}") for code, items, c in outliers + shifts + saturated + spread + notes
     ]
@@ -270,33 +276,27 @@ def direct_repeats(summaries, settings):
         repeats = sorted({s.biological_repeat for s in summaries if s.condition == condition})
         for c in range(2):
             items = tuple(f"{condition}/{r}" for r in repeats)
-            if len(repeats) < 4:
+            if len(repeats) < 2:
                 notes.append(("repeat_shift_not_assessable", items, c))
                 continue
-            # MorphoCoverage 3173588: each repeat the mean of its fields, the Hampel identifier.
-            values = np.array(
-                [
+            for statistic in ("median", "p_high"):
+                values = [
                     np.mean(
                         [
-                            s.median[c]
+                            getattr(s, statistic)[c]
                             for s in summaries
                             if (s.condition, s.biological_repeat) == (condition, repeat)
                         ]
                     )
                     for repeat in repeats
                 ]
-            )
-            centre = np.median(values)
-            mad = NORMAL_CONSISTENCY * np.median(np.abs(values - centre))
-            scale = mad if mad > 0 else np.std(values, ddof=1)
-            if scale == 0:
-                notes.append(("repeat_shift_not_assessable", items, c))
-                continue
-            for item, out in zip(
-                items, np.abs(values - centre) > settings.outlier_limit * scale, strict=True
-            ):
-                if out:
-                    shifts.append((item, c))
+                low, high = int(np.argmin(values)), int(np.argmax(values))
+                if values[low] == values[high]:
+                    continue
+                if values[low] <= 0:
+                    notes.append(("repeat_shift_not_assessable", items, c))
+                elif values[high] / values[low] >= settings.repeat_fold_limit:
+                    shifts.append(((items[low], items[high]), c))
     return shifts, notes
 
 
@@ -308,9 +308,18 @@ def test_settings_defaults_and_round_trip():
         5,
     )
     data = settings.to_dict()
-    assert set(data) == {"library_version", "outlier_limit", "saturation_limit", "min_images"}
+    assert settings.repeat_fold_limit == 1.5
+    assert set(data) == {
+        "library_version",
+        "outlier_limit",
+        "saturation_limit",
+        "min_images",
+        "repeat_fold_limit",
+    }
     assert IntensityCheckSettings.from_dict(data) == settings
-    changed = IntensityCheckSettings(outlier_limit=4, saturation_limit=0, min_images=np.int64(8))
+    changed = IntensityCheckSettings(
+        outlier_limit=4, saturation_limit=0, min_images=np.int64(8), repeat_fold_limit=2
+    )
     assert IntensityCheckSettings.from_dict(changed.to_dict()) == changed
     assert changed.min_images == 8 and type(changed.min_images) is int
     assert IntensityCheckSettings.from_dict({}) == settings
@@ -327,6 +336,8 @@ def test_settings_defaults_and_round_trip():
         ({"min_images": 1}, "min_images must be at least 2"),
         ({"min_images": 4.5}, "min_images must be a whole number"),
         ({"min_images": True}, "min_images must be a whole number"),
+        ({"repeat_fold_limit": 1}, "repeat_fold_limit must be above 1"),
+        ({"repeat_fold_limit": float("nan")}, "repeat_fold_limit must be a number"),
     ],
 )
 def test_invalid_settings_are_refused(changes, message):

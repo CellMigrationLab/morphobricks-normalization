@@ -467,7 +467,9 @@ Added with the project owner on 27 October 2026, for Milestone 4:
     gains an optional `channel` (None for other warnings), so plots can mark flagged images
     per channel without parsing messages.
 47. **N53** The repeat-shift check also needs at least `min_images` images in the other
-    repeats of the condition, like the outlier check.
+    repeats of the condition, like the outlier check. (Superseded: first by issue #21, then on
+    15 December 2026 by the owner: repeats are compared from two on, by the ratio of the
+    brightest to the dimmest, `repeat_fold_limit` 1.5; contract §7.2.)
 
 Added with the project owner on 28 October 2026, for Milestone 5 (issue #12):
 

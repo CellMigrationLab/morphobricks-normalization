@@ -30,8 +30,10 @@ same circumstances, as confirmed in the preprocessing brick.
 Install into a new Python virtual environment:
 
 ```bash
-python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.11.0"
+python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.12.0"
 ```
+
+Upcoming release: v0.12.0 is not tagged yet.
 
 The optional `histology` extra (scikit-image, for the stain presets) and the development
 install are on the [advanced installation page](advanced/installation.md).

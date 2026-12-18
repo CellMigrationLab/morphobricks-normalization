@@ -4,7 +4,11 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
-## Unreleased
+## v0.12.0 (2026-12-18)
+
+Minor release with one behaviour change of the intensity checks (owner decision of 15 December
+2026): biological repeats are compared from two repeats on. No histogram, summary, scaling or
+normalized value changes. The preprocessing brick v0.11.0 pins this release.
 
 ### Changed
 

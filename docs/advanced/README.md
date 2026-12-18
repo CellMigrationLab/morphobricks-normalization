@@ -14,7 +14,7 @@ the archived follow-ups.
 
 ## Status
 
-Pre-alpha; the upcoming release is v0.11.0, not tagged yet (the latest tag is v0.10.0). The
+Pre-alpha; the upcoming release is v0.12.0, not tagged yet (the latest tag is v0.11.0). The
 library offers:
 
 - supported pixel types, bin counts and per-plane histograms (`dtypes`, `histogram`), with a robust range and a range check;

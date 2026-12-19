@@ -12,8 +12,6 @@ scikit-image, through the optional extra `histology`:
 python -m pip install "morphobricks-normalization[histology] @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.12.1"
 ```
 
-Upcoming release: v0.12.1 is not tagged yet.
-
 ## Development
 
 For development, from a clone:

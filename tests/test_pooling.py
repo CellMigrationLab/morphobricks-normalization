@@ -20,7 +20,7 @@ from morphobricks_normalization.pooling import (
     DEFAULT_PERCENTILES,
     WeightedHistogram,
     _linear_percentile,
-    _merge,
+    merge_counts,
 )
 from morphobricks_normalization.ranges import HistogramSettings
 from simulation import direct_stats, make_records, simulate_experiment
@@ -256,7 +256,7 @@ def test_tails_whose_squares_overflow_float64_give_the_exact_std(tmp_path):
 
 
 def _merge_by_sorting(values, counts):
-    # The route _merge takes for any values: np.unique, then exact integer sums.
+    # The route merge_counts takes for any values: np.unique, then exact integer sums.
     merged, inverse = np.unique(np.concatenate(values), return_inverse=True)
     total = np.zeros(merged.size, dtype=np.int64)
     np.add.at(total, inverse.ravel(), np.concatenate(counts))
@@ -282,5 +282,5 @@ def test_merging_by_table_equals_merging_by_sorting(seed):
             values.append(np.array([], np.float64))
             counts.append(np.array([], np.int64))
     expected_arrays = _merge_by_sorting(values, counts)
-    for got, expected in zip(_merge(values, counts), expected_arrays, strict=True):
+    for got, expected in zip(merge_counts(values, counts), expected_arrays, strict=True):
         assert got.dtype == expected.dtype and got.tobytes() == expected.tobytes()

@@ -195,8 +195,9 @@ ENTRIES = [(module, name) for module, names in SURFACE.items() for name in names
 METHODS = [("NormalizationParameters", "apply")]
 
 # The helpers whose signatures are pinned (contract §3.6, Spec ADR 0005): the region checker of
-# every brick, the one constructor of RESOLVER_VERSION_UNSUPPORTED, and the three optical-density
-# helpers already pinned with their behaviour in tests/test_stable_od_api.py. The modules use
+# every brick, the one constructor of RESOLVER_VERSION_UNSUPPORTED, the three optical-density
+# helpers already pinned with their behaviour in tests/test_stable_od_api.py, and the three
+# functions of contract §2.3 that replaced private names (roadmap GR1). The modules use
 # postponed evaluation of annotations, so the annotations are the source text.
 SIGNATURES = {
     f"{PACKAGE}.regions.check_region": (
@@ -210,6 +211,16 @@ SIGNATURES = {
     ),
     f"{PACKAGE}.optical_density.check_white": "(white: 'object') -> 'np.ndarray'",
     f"{PACKAGE}.scalar_inputs.rgb_yxc": "(pixels: 'np.ndarray', axes: 'str') -> 'np.ndarray'",
+    # The public names of the helpers preprocessing reads the table in parts with (GR1).
+    f"{PACKAGE}.content_digest.column_chunk_bytes": "(chunk: 'object', kind: 'str') -> 'bytes'",
+    f"{PACKAGE}.count_merge.merge_counts": (
+        "(values: 'list[np.ndarray]', counts: 'list[np.ndarray]') "
+        "-> 'tuple[np.ndarray, np.ndarray]'"
+    ),
+    f"{PACKAGE}.table_rows.check_batch_records": (
+        "(batch: 'object', ids: 'tuple[str, ...]', path: 'object', start: 'int', "
+        "state: 'TableCheckState') -> 'list[PlaneRecord]'"
+    ),
 }
 
 

@@ -346,12 +346,16 @@ def test_exact_ties_are_not_beyond_the_limit():
 
 
 def _repeat_value(medians):
-    """The documented repeat value: equal medians exactly; np.mean where finite, else exact."""
+    """The documented repeat value: equal medians exactly; np.mean where finite, else exact.
+
+    The medians are averaged in ascending order, so that the order of the files does not change
+    the rounding (review fl B2), and equal zeros of both signs give +0.0.
+    """
     if min(medians) == max(medians):
-        return medians[0]
+        return max(medians, key=lambda v: math.copysign(1.0, v))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        direct = float(np.mean(medians))
+        direct = float(np.mean(sorted(medians)))
     return direct if math.isfinite(direct) else float(sum(map(Fraction, medians)) / len(medians))
 
 

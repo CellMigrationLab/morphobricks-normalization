@@ -6,6 +6,12 @@ The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
 ## Unreleased
 
+Patch of the repeat check (`compare_repeats`, `repeat_intensity_shift`; external review fl B1-B3).
+No histogram, summary, scaling, normalized value or fitted parameter changes
+(`tools/dump_outputs.py --corpus` is bit-identical to v0.12.0), and no experiment of
+`tools/intensity_ledger.py` changes its issues. The preprocessing brick re-pins this patch before
+its v0.11.1 (fo F6).
+
 ### Added
 
 - **Public names for the six private names morphobricks-preprocessing imports (MorphoBricks
@@ -21,6 +27,42 @@ The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
   release. `tests/test_cross_brick_helpers.py` checks that both routes give the same digests'
   bytes, merged pools and batch records on the Spec's golden tables. No output changes
   (`tools/dump_outputs.py` digest unchanged).
+
+### Fixed
+
+- **Equal repeats never warn (fl B1).** The rounding tolerance of `RepeatComparison.reaches`
+  (a ratio within 1e-12 of the limit reaches it) applied to a ratio of exactly 1.0, so repeats
+  with identical values reached a `repeat_fold_limit` just above 1 (such as `1 + 1e-13`), and
+  the warning named the same repeat twice (`lowest` and `highest` are the first repeat for equal
+  values). The tolerance now applies only to a ratio above 1: equal repeats reach no limit above
+  1, and every `repeat_intensity_shift` names two different repeats, the dimmest then the
+  brightest. A ratio of distinct repeats rounded just below the limit is still reported.
+- **The result no longer depends on the order of the files (fl B2).** A repeat's value took a
+  shortcut for equal values (`min == max`) that skipped a NaN image value coming after a finite
+  one, so `[1.0, NaN]` gave 1.0 and `[NaN, 1.0]` gave NaN; and its images were averaged in the
+  order of their paths, so the mean's last bit (and, for cancelling values near the float64
+  maximum, whether a small remainder survived) depended on file names. Now one rule: a NaN image
+  value makes its repeat's value NaN, wherever it comes, and the repeat has no ratio
+  (`repeat_shift_not_assessable`, reason `overflow`, as for any value past float64); other values
+  are averaged in ascending order (`np.mean`, exact where its sum overflows); equal values give
+  that value, +0.0 where 0.0 and -0.0 meet.
+
+### Documentation
+
+- **Subnormal means (fl B3).** The docstring of `compare_repeats` and contract §7.2 state the
+  known limitation: means and ratios of values below float64's normal range (2**-1022) are
+  computed in float64, with fewer significant bits, so a ratio at the limit may be judged either
+  side; exact arithmetic is not attempted.
+
+### Migration
+
+- The settings are unchanged (`IntensityCheckSettings`, `repeat_fold_limit` 1.5). Saved settings
+  do **not** reproduce v0.12.0's repeat warnings where B1 or B2 changed them: identical repeats
+  under a limit within 1e-12 of 1 no longer warn; a repeat with a NaN image value is now always
+  not assessable (v0.12.0 sometimes compared it by its finite values, depending on the order of
+  its files); and a repeat mean, and so a fold, can differ in the last bit, or more for
+  cancelling values near the float64 maximum, which can move a fold exactly at the limit across
+  it. `RepeatComparison.values` can differ in the same way.
 
 ## v0.12.0 (2026-12-18)
 

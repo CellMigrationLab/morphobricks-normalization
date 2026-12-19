@@ -1,5 +1,7 @@
 """Biological repeats that differ (owner, 15 December 2026) and checks not made (#112)."""
 
+import itertools
+import math
 import warnings
 from dataclasses import replace
 
@@ -21,6 +23,7 @@ from check_designs import (
 )
 from morphobricks_normalization import (
     IntensityCheckSettings,
+    RepeatComparison,
     compare_repeats,
     image_summaries,
     intensity_checks,
@@ -455,3 +458,91 @@ def test_an_image_spread_near_float64_is_measured_and_only_overflowing_gaps_said
         issues = intensity_checks(summaries)
     overflow = [i for i in issues if "(overflow)" in i.message]
     assert [i.items for i in overflow] == [("img5.tif",)]
+
+
+# Review fl (B1, B2): equal repeats never warn, a warning names two repeats, and a repeat's value
+# does not depend on the order of its images.
+
+LIMIT_JUST_ABOVE_1 = 1 + 1e-13  # within ROUNDING of a fold of 1.0
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_identical_repeats_never_reach_a_limit_just_above_1(n):
+    settings = IntensityCheckSettings(repeat_fold_limit=LIMIT_JUST_ABOVE_1)
+    summaries = with_high([100.0] * n, [500.0] * n)
+    for comparison in compare_repeats(summaries):
+        assert comparison.fold == 1.0
+        assert not comparison.reaches(LIMIT_JUST_ABOVE_1)
+    assert repeat_issues(intensity_checks(summaries, settings)) == []
+
+
+def test_a_warning_names_two_different_repeats_at_any_limit():
+    rng = np.random.default_rng(0)
+    for limit in (LIMIT_JUST_ABOVE_1, 1.01, 1.5):
+        settings = IntensityCheckSettings(repeat_fold_limit=limit)
+        for _ in range(50):
+            values = rng.choice([50.0, 100.0, 100.0, 150.0], size=int(rng.integers(2, 5)))
+            issues = intensity_checks(with_high(values, values[::-1]), settings)
+            for issue in repeat_issues(issues):
+                assert issue.items[0] != issue.items[1], (limit, values, issue.items)
+
+
+def test_a_rounded_fold_at_the_limit_still_reaches_it():
+    # The tolerance still covers distinct repeats whose ratio lost the limit to rounding.
+    found = RepeatComparison("c", "C0", "median", {"a": 108.4, "b": 162.6}, "a", "b", 1.5 - 2e-16)
+    assert found.reaches(1.5)
+
+
+def _repeat_images(values_by_repeat, order):
+    """One image per value, its median and high percentile the value; images ``order``-ed."""
+    images = [
+        replace(
+            direct_summary(f"{repeat}/img{k}.tif", 1),
+            biological_repeat=repeat,
+            median=(value,),
+            p_high=(value,),
+        )
+        for repeat, values in values_by_repeat.items()
+        for k, value in enumerate(values)
+    ]
+    return [images[i] for i in order]
+
+
+@pytest.mark.parametrize(
+    "image_values",
+    list(dict.fromkeys(itertools.permutations([1.0, 1.0, float("nan")])))
+    + list(itertools.permutations([1.0, 2.0, float("nan")])),
+)
+def test_a_nan_image_makes_its_repeat_not_assessable_wherever_it_comes(image_values):
+    # NaN first, in the middle or last among the files of a repeat: one rule, the repeat's value
+    # is NaN and the comparison has no ratio ("overflow"), as for a NaN repeat value.
+    values = {"r1": list(image_values), "r2": [3.0]}
+    for order in itertools.permutations(range(4)):
+        for comparison in compare_repeats(_repeat_images(values, order)):
+            assert math.isnan(comparison.values["r1"]), (image_values, order)
+            assert (comparison.fold, comparison.reason) == (None, "overflow")
+        issues = repeat_issues(intensity_checks(_repeat_images(values, order)))
+        assert [i.code for i in issues] == ["repeat_shift_not_assessable"] * 2
+
+
+@pytest.mark.parametrize(
+    "image_values", [[1.0, 1.0, 1.0], [1.0, 2.0, 4.0], [0.1, 0.2, 0.3], [float("inf"), 1.0, 1.0]]
+)
+def test_a_repeat_value_does_not_depend_on_the_order_of_its_images(image_values):
+    reference = None
+    for values in itertools.permutations(image_values):
+        for order in itertools.permutations(range(4)):
+            found = compare_repeats(_repeat_images({"r1": list(values), "r2": [3.0]}, order))
+            result = [(c.values["r1"], c.fold, c.reason) for c in found]
+            reference = result if reference is None else reference
+            assert result == reference, (values, order)
+
+
+@pytest.mark.parametrize(
+    ("image_values", "sign"), [([0.0, -0.0, -0.0], 1.0), ([-0.0, -0.0], -1.0), ([0.0, 0.0], 1.0)]
+)
+def test_equal_zeros_of_both_signs_give_plus_zero_whatever_their_order(image_values, sign):
+    for values in itertools.permutations(image_values):
+        images = _repeat_images({"r1": list(values), "r2": [3.0]}, range(len(values) + 1))
+        found = compare_repeats(images)
+        assert [math.copysign(1.0, c.values["r1"]) for c in found] == [sign, sign], values

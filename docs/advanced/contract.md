@@ -1390,7 +1390,18 @@ the repeats' median) needed 4 repeats; on normal values without any shift it fla
 repeat in 22 % of sets of 4, and would have in 33 % of sets of 3.
 
 - A ratio that equals the limit is reported, also when rounding puts it just below (relative
-  difference up to 1e-12).
+  difference up to 1e-12). Repeats with exactly equal values (ratio 1.0) are never reported,
+  whatever the limit above 1, so a `repeat_intensity_shift` always names two different repeats
+  (review fl B1).
+- A repeat's value does not depend on the order of its images or of the summaries: its images'
+  values are averaged in ascending order (`np.mean`, exact where that sum overflows), equal values
+  give that value (+0.0 where 0.0 and -0.0 meet), and a NaN value among them gives the repeat
+  NaN, which has no order: the repeat has no ratio and is said `repeat_shift_not_assessable`
+  (overflow), as for a value past float64 (review fl B2).
+- Known limitation: means and ratios are computed in float64, also for subnormal values (below
+  2**-1022, where float64 holds fewer significant bits). There a mean or a ratio can be further
+  from the exact one than 1e-12, so a ratio at the limit can fall either side; exact arithmetic is
+  not attempted (review fl B3).
 - `p_high` is compared as well as `median`: for a stain that covers less than half of an image,
   such as nuclei, the median is background and cannot show a change of the stain.
 - The values hold the camera's offset and the background, so a ratio is lower than the stain's

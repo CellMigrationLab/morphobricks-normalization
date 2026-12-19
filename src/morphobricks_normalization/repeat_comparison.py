@@ -39,7 +39,8 @@ class RepeatComparison:
         Each biological repeat's value: the mean of its images' values.
     lowest, highest
         The dimmest and the brightest repeat; None when they cannot be ordered or only one
-        repeat has the channel. With equal values, the first repeat for both.
+        repeat has the channel. With equal values, the first repeat for both: such a comparison
+        has the fold 1.0 and reaches no limit (:meth:`reaches`), so no warning names it.
     fold
         The brightest value divided by the dimmest (1.0 for equal values; ``inf`` when the ratio
         itself is past float64); None when there is no ratio, which ``reason`` then explains.
@@ -59,12 +60,18 @@ class RepeatComparison:
     def reaches(self, limit: float) -> bool:
         """Return whether the repeats differ ``limit``-fold or more.
 
-        A ratio that equals ``limit`` but for rounding reaches it: the repeats' means are rounded
-        before they are divided (108.4 and 162.6 give 1.4999999999999998).
+        A ratio above 1 that equals ``limit`` but for rounding reaches it: the repeats' means are
+        rounded before they are divided (108.4 and 162.6 give 1.4999999999999998). A fold of
+        exactly 1.0, equal repeats, is never put down to rounding: equal repeats do not differ,
+        so they reach no limit above 1, however close (review fl B1; the limits of
+        :class:`~.intensity_settings.IntensityCheckSettings` are above 1). A comparison that
+        reaches a limit above 1 therefore names two different repeats.
         """
         if self.fold is None:
             return False
-        return self.fold >= limit or math.isclose(self.fold, limit, rel_tol=ROUNDING)
+        if self.fold >= limit:
+            return True
+        return self.fold > 1 and math.isclose(self.fold, limit, rel_tol=ROUNDING)
 
 
 def compare_repeats(summaries: Iterable[ImageSummary]) -> list[RepeatComparison]:
@@ -76,6 +83,16 @@ def compare_repeats(summaries: Iterable[ImageSummary]) -> list[RepeatComparison]
     the mean of its images' values (images without the channel left out), whatever their number.
     No limit is applied: :func:`.checks.intensity_checks` reports the ratios from
     ``repeat_fold_limit``.
+
+    The result does not depend on the order of the summaries or of the images' files: a repeat's
+    images are averaged in the order of their values, and a repeat with a NaN image value has the
+    value NaN, which has no order, so its comparisons have no ratio (``reason`` ``"overflow"``,
+    as for any repeat value past float64; review fl B2).
+
+    Known limitation: means and ratios are computed in float64, also for values below its normal
+    range (subnormal, below 2**-1022), where float64 holds fewer significant bits. There a mean
+    or a fold may be further from the exact one than :data:`ROUNDING`, so a fold at the limit may
+    be judged on either side of it; exact arithmetic is not attempted (review fl B3).
     """
     summaries = sorted(summaries, key=summary_order)
     check_same_percentiles(summaries)
@@ -116,18 +133,32 @@ def _repeat_values(
     """Return each repeat's mean of its images' ``statistic`` in ``channel``.
 
     Repeats without the channel are left out. Equal values give that value exactly, not their
-    rounded mean (``np.mean([0.1] * 3)`` is 0.10000000000000002; L39). Finite values give a finite
-    mean (:func:`.mean`, ca B1); an infinite one gives inf or NaN: not assessable.
+    rounded mean (``np.mean([0.1] * 3)`` is 0.10000000000000002; L39), and +0.0 where 0.0 and
+    -0.0 meet. Finite values give a finite mean (:func:`.mean`, ca B1); an infinite one gives inf
+    or NaN: not assessable. A NaN value gives NaN, wherever it comes among the images. The values
+    are averaged in ascending order, so the mean's rounding does not depend on the order of the
+    images' files (review fl B2).
     """
     values: dict[str, float] = {}
     for repeat, members in repeats.items():
         found = [v for s in members if (v := summary_value(s, statistic, channel)) is not None]
-        if found and min(found) == max(found):  # exactly that value, unrounded (L39)
-            values[repeat] = float(found[0])
-        elif found:
+        if not found:
+            continue
+        if any(math.isnan(v) for v in found):  # first: a NaN has no order (min, max, sorted)
+            values[repeat] = math.nan
+            continue
+        ordered = sorted(found, key=_total_order)
+        if ordered[0] == ordered[-1]:  # exactly that value, unrounded (L39)
+            values[repeat] = float(ordered[-1])
+        else:
             with np.errstate(over="ignore", invalid="ignore"):
-                values[repeat] = float(mean(found))
+                values[repeat] = float(mean(ordered))
     return values
+
+
+def _total_order(value: float) -> tuple[float, float]:
+    """Order ``value`` (not NaN) with -0.0 before +0.0, so that equal values sort one way."""
+    return value, math.copysign(1.0, value)
 
 
 def channel_ids(summaries: list[ImageSummary]) -> list[str]:

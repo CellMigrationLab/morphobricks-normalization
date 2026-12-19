@@ -10,6 +10,11 @@ channel, which runs every invariant of version 5 as well (contract §1.2.2).
 
 The table is given as a ``pyarrow.Table``; this module calls its methods but never imports
 ``pyarrow`` and does no I/O.
+
+:class:`TableCheckState` and :func:`check_batch_records` are the row checks of
+:func:`check_table` for one record batch at a time, public so that a brick reading the table
+in parts (morphobricks-preprocessing) runs the same checks without reaching into this module's
+private helpers (roadmap GR1).
 """
 
 from __future__ import annotations
@@ -58,13 +63,24 @@ _REQUIRED = (
 _FIX = f"Run the preprocessing brick again on this experiment to rewrite {OUTPUT_FILENAME}."
 
 
+__all__ = ["TableCheckState", "check_batch_records", "check_table", "type_name"]
+
+
 @dataclass
-class _TableState:
-    """What the rows seen so far fix: the bin count, the planes and each image's channels."""
+class TableCheckState:
+    """What the rows checked so far fix: the bin count, the planes and each image's channels.
+
+    Start a table with an empty state and pass the same one to :func:`check_batch_records` for
+    every batch, in file order, so later rows are checked against earlier ones (one bin count,
+    no repeated ``plane_id``, one channel list per image).
+    """
 
     bin_count: int | None = None
     planes: dict[str, int] = field(default_factory=dict)
     images: dict[str, str] = field(default_factory=dict)
+
+
+_TableState = TableCheckState  # The old private name, kept for bricks pinned to v0.12.0 (GR1).
 
 
 def _refuse(path: object, reason: str, message: str, row: int | None = None) -> NoReturn:
@@ -122,9 +138,9 @@ def check_table(table: object, path: object) -> tuple[tuple[str, ...], list[Plan
         )
     if table.num_rows == 0:
         _refuse(path, "no_rows", "the table has its columns but no rows, so it holds no planes.")
-    state, records, start = _TableState(), [], 0
+    state, records, start = TableCheckState(), [], 0
     for batch in table.to_batches():
-        records.extend(_batch_records(batch, ids, path, start, state))
+        records.extend(check_batch_records(batch, ids, path, start, state))
         start += batch.num_rows
     return ids, records
 
@@ -150,10 +166,38 @@ class _Lists:
         return rows, slice(int(self.offsets[0]), int(self.offsets[-1]))
 
 
-def _batch_records(
-    batch: object, ids: tuple[str, ...], path: object, start: int, state: _TableState
+def check_batch_records(
+    batch: object, ids: tuple[str, ...], path: object, start: int, state: TableCheckState
 ) -> list[PlaneRecord]:
-    """Check the rows of one record batch and rebuild them as records."""
+    """Check the rows of one record batch and rebuild them as records.
+
+    The row checks of :func:`check_table`, which runs this on every batch of the table; the
+    header (column names, order and types, schema version) is checked by :func:`check_table`
+    alone, so check it first, for instance on the table's first row.
+
+    Parameters
+    ----------
+    batch : pyarrow.RecordBatch
+        Consecutive rows of a table whose header passed :func:`check_table`.
+    ids : tuple of str
+        The header's channel IDs, as :func:`check_table` returns them.
+    path : object
+        The file, named in refusals.
+    start : int
+        The index of the batch's first row in the table, named in refusals.
+    state : TableCheckState
+        The state of the rows before this batch; updated with this batch's rows.
+
+    Returns
+    -------
+    list of PlaneRecord
+        One record per row, in order.
+
+    Raises
+    ------
+    PlaneHistogramsError
+        For the first row that breaks a rule of the table.
+    """
     plane = {name: batch.column(name).to_pylist() for name in (*METADATA_COLUMNS, CHANNELS_COLUMN)}
     scalars = {
         channel: {f: batch.column(channel_column(f, channel)).to_pylist() for f in _SCALARS}
@@ -188,8 +232,11 @@ def _batch_records(
     ]
 
 
+_batch_records = check_batch_records  # The old private name, kept for v0.12.0's callers (GR1).
+
+
 def _check_plane(
-    meta: dict, ids: tuple[str, ...], path: object, row: int, state: _TableState
+    meta: dict, ids: tuple[str, ...], path: object, row: int, state: TableCheckState
 ) -> tuple[str, ...]:
     """Check one row's plane columns and ``channels``; return the listed channel IDs."""
     nulls = [name for name, value in meta.items() if value is None]
@@ -278,7 +325,7 @@ def _present_channels(meta: dict, ids: tuple[str, ...], path: object, row: int) 
     return present
 
 
-def _check_against_earlier_rows(meta: dict, path: object, row: int, state: _TableState) -> None:
+def _check_against_earlier_rows(meta: dict, path: object, row: int, state: TableCheckState) -> None:
     """Refuse a second bin count, a repeated plane, or an image listing other channels."""
     if state.bin_count is None:
         state.bin_count = meta["bin_count"]

@@ -4,6 +4,24 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
+## Unreleased
+
+### Added
+
+- **Public names for the six private names morphobricks-preprocessing imports (MorphoBricks
+  roadmap GR1: no brick imports another's private names).** `content_digest.column_chunk_bytes(chunk, kind)`
+  replaces `_number_bytes`, `_string_bytes` and `_list_bytes` with the tables `_NUMBERS` and
+  `_ELEMENTS`; `pooling.merge_counts(values, counts)` replaces `pooling._merge` (now in the new
+  module `count_merge`, re-exported by `pooling`); `table_rows.TableCheckState` and
+  `table_rows.check_batch_records(batch, ids, path, start, state)` replace `_TableState` and
+  `_batch_records`. All are in their module's `__all__` (new in `content_digest`, `pooling` and
+  `table_rows`) and the root's, documented in contract §2.3, with their signatures pinned in
+  `tests/test_brick_api_surface.py`. The private names stay as aliases, so preprocessing v0.11.0
+  (pinned to v0.12.0) keeps working; preprocessing switches to the public names after the next
+  release. `tests/test_cross_brick_helpers.py` checks that both routes give the same digests'
+  bytes, merged pools and batch records on the Spec's golden tables. No output changes
+  (`tools/dump_outputs.py` digest unchanged).
+
 ## v0.12.0 (2026-12-18)
 
 Minor release with one behaviour change of the intensity checks (owner decision of 15 December

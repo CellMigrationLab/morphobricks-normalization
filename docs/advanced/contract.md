@@ -422,7 +422,7 @@ dependency, imported only when a table is read or written (PQ8).
 |---|---|
 | `table_format.py` (new) | `SCHEMA_VERSION = 6` (an int); `OUTPUT_FILENAME = "plane_histograms.parquet"`; `METADATA_COLUMNS`, `CHANNELS_COLUMN`, `CHANNEL_FEATURES` (13, ending with `Histogram_Bins`, `Histogram_Counts`), `column_types(ids)`, `table_header(ids)`, `header_channels(header)`, `channel_column`, `channel_columns(id)`; `WRITER_PROFILE` (PQ5); `PlaneHistogramsError` (a `ValueError` with `reason`) and `CsvFormatError`, the same class under its old name. |
 | `parquet_io.py` (new) | `write_plane_histograms(records, path, *, channel_ids, failures=())` (unchanged signature); `read_plane_histogram_table(path)` and `read_plane_histograms(path)` (unchanged results); `content_sha256(path)` and `read_with_content_sha256(path)` (PQ6). |
-| `table_rows.py`, `content_digest.py` (new) | The reader's checks and the rebuilt records (PQ4); the canonical serialisation and its SHA-256 (PQ6). Pure: they never import `pyarrow`. |
+| `table_rows.py`, `content_digest.py` (new) | The reader's checks and the rebuilt records (PQ4); the canonical serialisation and its SHA-256 (PQ6). Pure: they never import `pyarrow`. Their per-batch and per-chunk steps are public for reading in parts (§2.3). |
 | `csv_io.py` | Kept only so `from morphobricks_normalization.csv_io import ...` keeps working in the calling bricks: it re-exports the names above. It has no reader or writer of its own and goes once the calling bricks have moved. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of `table_header` and `channel_columns` are gone (there are no per-bin columns). |
 
 ---
@@ -496,6 +496,23 @@ be the same object as in its module, and the signatures of `regions.check_region
 pinned. Removing or moving a listed name, or changing a pinned signature, is a breaking change:
 it needs the owner's approval, a plan §12 entry and a **Breaking** CHANGELOG entry. New names may
 be added; the table is regenerated when a brick imports a new one.
+
+**Public names for what was reached privately (roadmap GR1).** No brick may import a private
+name of another (MorphoBricks roadmap GR1). Up to v0.12.0 morphobricks-preprocessing, which reads
+`plane_histograms.parquet` in parts and pools histograms a few at a time, used six private names;
+they have public, documented names now, in their module's `__all__` and the root's:
+
+| Private name (v0.12.0) | Public name | Use |
+|---|---|---|
+| `content_digest._number_bytes`, `_string_bytes`, `_list_bytes`, with `_NUMBERS`, `_ELEMENTS` | `content_digest.column_chunk_bytes(chunk, kind)` | The PQ6 bytes of one chunk of a column of type `kind` (`table_rows.type_name`); consecutive chunks join into the column's bytes, so a digest can be computed part by part. |
+| `pooling._merge` | `pooling.merge_counts(values, counts)` (home `count_merge`) | `PooledHistogram`'s merge of (value, count) pairs: sorted distinct values and exact `int64` count sums. |
+| `table_rows._TableState` | `table_rows.TableCheckState` | What the rows checked so far fix; one per table, passed to every batch in order. |
+| `table_rows._batch_records` | `table_rows.check_batch_records(batch, ids, path, start, state)` | `check_table`'s row checks and rebuilt records for one record batch, after `check_table` has checked the header. |
+
+Each gives what the private route gave, byte for byte (`tests/test_cross_brick_helpers.py`);
+the signatures of the three functions are pinned. The private names stay as aliases until the
+calling brick has moved, so a release pinned to v0.12.0 keeps working; their removal will be a
+**Breaking** change.
 
 ---
 

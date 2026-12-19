@@ -10,6 +10,7 @@ modifies source images.
 from ._version import __version__
 from .channels import check_channel_id, check_channel_ids
 from .checks import IntensityCheckSettings, intensity_checks, unchecked_channels
+from .content_digest import column_chunk_bytes
 from .dtypes import UnsupportedDtypeError, default_bin_count
 from .fitting import ChannelScopeIncompleteError, Parameters, fit, scope_incomplete
 from .histogram import (
@@ -41,6 +42,7 @@ from .pooling import (
     PooledHistogram,
     PooledStatistics,
     WeightedHistogram,
+    merge_counts,
     pooled_statistics,
 )
 from .ranges import (
@@ -77,6 +79,7 @@ from .table_format import (
     CsvFormatError,
     PlaneHistogramsError,
 )
+from .table_rows import TableCheckState, check_batch_records
 from .time_series import (
     TimeSeriesError,
     brightness_trend,
@@ -114,16 +117,19 @@ __all__ = [
     "PooledStatistics",
     "RangeCheck",
     "RepeatComparison",
+    "TableCheckState",
     "TimeSeriesError",
     "UnsupportedDtypeError",
     "WeightedHistogram",
     "__version__",
     "apply_rgb",
     "brightness_trend",
+    "check_batch_records",
     "check_channel_id",
     "check_channel_ids",
     "check_measurements",
     "check_settings",
+    "column_chunk_bytes",
     "compare_repeats",
     "compute_block_histogram",
     "compute_plane_histogram",
@@ -141,6 +147,7 @@ __all__ = [
     "intensity_checks",
     "make_plane_id",
     "match_histograms",
+    "merge_counts",
     "min_max",
     "parse_plane_id",
     "percentile_range",

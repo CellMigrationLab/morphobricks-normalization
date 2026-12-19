@@ -18,6 +18,10 @@ a column at a time; only strings and list rows are visited one row at a time, ne
 
 The table is a ``pyarrow.Table`` that passed :func:`~morphobricks_normalization.table_rows.
 check_table`; this module never imports ``pyarrow`` and does no I/O.
+
+:func:`column_chunk_bytes` is the serialisation of step 3 for one chunk of one column, public
+so that a brick reading the table in parts (morphobricks-preprocessing) hashes the same bytes
+without reaching into this module's private helpers (roadmap GR1).
 """
 
 from __future__ import annotations
@@ -35,6 +39,8 @@ TYPE_CODES = {STRING: 1, INT64: 2, DOUBLE: 3, BINS_TYPE: 4, COUNTS_TYPE: 5}
 _NUMBERS = {INT64: "<i8", DOUBLE: "<f8"}
 _ELEMENTS = {BINS_TYPE: "<i4", COUNTS_TYPE: "<i8"}
 
+__all__ = ["CONTENT_PREAMBLE", "TYPE_CODES", "column_chunk_bytes", "content_sha256_of"]
+
 
 def content_sha256_of(table: object) -> str:
     """Return the content digest of a checked ``pyarrow.Table`` (ADR 0008 PQ6)."""
@@ -45,13 +51,40 @@ def content_sha256_of(table: object) -> str:
         name = column.name.encode("utf-8")
         digest.update(struct.pack("<Q", len(name)) + name + struct.pack("<B", TYPE_CODES[kind]))
         for chunk in table.column(column.name).chunks:
-            if kind in _NUMBERS:
-                digest.update(_number_bytes(chunk, _NUMBERS[kind]))
-            elif kind == STRING:
-                digest.update(_string_bytes(chunk.to_pylist()))
-            else:
-                digest.update(_list_bytes(chunk, _ELEMENTS[kind]))
+            digest.update(column_chunk_bytes(chunk, kind))
     return digest.hexdigest()
+
+
+def column_chunk_bytes(chunk: object, kind: str) -> bytes:
+    """Return the bytes of one chunk of a column as :func:`content_sha256_of` hashes them.
+
+    Parameters
+    ----------
+    chunk : pyarrow.Array
+        Consecutive rows of one column of a checked table (a chunk of a ``pyarrow.Table``
+        column, or the column of a record batch).
+    kind : str
+        The column's type name, as :func:`~morphobricks_normalization.table_rows.type_name`
+        gives it: ``string``, ``int64``, ``double``, ``list<int32>`` or ``list<int64>``.
+
+    Returns
+    -------
+    bytes
+        For every row, ``u8 0`` for null or ``u8 1`` and the value (module docstring, step 3).
+        The column's name and type code are not included. Concatenating the bytes of
+        consecutive chunks gives the bytes of the whole column, so a table may be hashed one
+        part at a time.
+
+    Raises
+    ------
+    KeyError
+        For a ``kind`` that is none of the five.
+    """
+    if kind in _NUMBERS:
+        return _number_bytes(chunk, _NUMBERS[kind])
+    if kind == STRING:
+        return _string_bytes(chunk.to_pylist())
+    return _list_bytes(chunk, _ELEMENTS[kind])
 
 
 def _nulls(chunk: object) -> np.ndarray:

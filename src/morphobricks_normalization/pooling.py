@@ -39,6 +39,7 @@ from fractions import Fraction
 
 import numpy as np
 
+from .count_merge import merge_counts
 from .histogram import PlaneHistogram
 from .integrity import INT64_MAX
 from .radix_selection import inverse_cdf_rank, percent_fraction
@@ -54,6 +55,18 @@ from .weighted_ranks import (
 )
 
 DEFAULT_PERCENTILES = (0.1, 1.0, 5.0, 25.0, 50.0, 75.0, 95.0, 99.0, 99.9)
+
+__all__ = [
+    "DEFAULT_PERCENTILES",
+    "NoValidPixelsError",
+    "PooledHistogram",
+    "PooledStatistics",
+    "WeightedHistogram",
+    "merge_counts",
+    "pooled_statistics",
+]
+
+_merge = merge_counts  # The old private name, kept for bricks pinned to v0.12.0 (roadmap GR1).
 
 
 class NoValidPixelsError(ValueError):
@@ -233,12 +246,12 @@ class PooledHistogram(_HistogramStatistics):
             )
         # Planes binned the same way share representative values; merging them
         # keeps the list short (a few thousand entries for typical integer data).
-        self.values, self.counts = _merge(values, weights)
+        self.values, self.counts = merge_counts(values, weights)
         self.pixel_count = int(self.counts.sum())
         self._cumulative = np.cumsum(self.counts)
         if self.tails:
             # The bins alone, for the mean and standard deviation (the tails use their moments).
-            self.bin_values, self.bin_counts = _merge(bin_values, bin_weights)
+            self.bin_values, self.bin_counts = merge_counts(bin_values, bin_weights)
         else:
             self.bin_values, self.bin_counts = self.values, self.counts
         self._frequencies, self._bin_frequencies = self.counts, self.bin_counts
@@ -268,42 +281,6 @@ class PooledHistogram(_HistogramStatistics):
             percentiles={float(q): self.percentile(q) for q in percentiles},
             max_representative_error=self.max_representative_error,
         )
-
-
-def _merge(values: list[np.ndarray], counts: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-    """Merge (value, int64 count) pairs: sorted distinct values and their exact count sums.
-
-    Whole-number values, each part's strictly increasing (the bins of integer planes), are
-    added into a table indexed by value without sorting (issue #34); the result is the same
-    arrays as sorting all of them. The table is used only when its span is small next to the
-    values merged, so its memory stays near theirs.
-    """
-    parts = [(v, c) for v, c in zip(values, counts, strict=True) if v.size]
-    entries = sum(v.size for v, _ in parts)
-    lo = min((float(v[0]) for v, _ in parts), default=0.0)
-    hi = max((float(v[-1]) for v, _ in parts), default=np.inf)
-    if hi - lo < max(2**16, 4 * entries) and all(_whole_and_increasing(v) for v, _ in parts):
-        table = np.zeros(int(hi - lo) + 1, dtype=np.int64)
-        for part, part_counts in parts:
-            # Distinct indices within a part, so each count is added once, as an integer.
-            table[(part - lo).astype(np.intp)] += part_counts
-        occupied = np.flatnonzero(table)
-        return occupied + lo, table[occupied]
-    merged, inverse = np.unique(np.concatenate(values), return_inverse=True)
-    total = np.zeros(merged.size, dtype=np.int64)
-    # Integer addition, never float64 weights: counts above 2**53 stay exact.
-    np.add.at(total, inverse.ravel(), np.concatenate(counts))
-    return merged, total
-
-
-def _whole_and_increasing(values: np.ndarray) -> bool:
-    """Whole numbers below 2**53 in magnitude, strictly increasing, without -0.0."""
-    return bool(
-        (values[1:] > values[:-1]).all()
-        and (np.trunc(values) == values).all()
-        and (np.abs(values) < 2**53).all()
-        and not (np.signbit(values) & (values == 0)).any()
-    )
 
 
 class WeightedHistogram(_HistogramStatistics):

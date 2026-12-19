@@ -60,14 +60,18 @@ src/morphobricks_normalization/
                     reader, content_sha256 (PQ6), the refusal of v1-v5 tables by value;
                     imports pyarrow inside its functions only (PQ8)
   table_rows.py     the reader's checks (PQ4; list checks with NumPy) and the rebuilt
-                    PlaneRecord/PlaneHistogram (dense counts); never imports pyarrow
-  content_digest.py the canonical serialisation and SHA-256 of a checked table (PQ6)
+                    PlaneRecord/PlaneHistogram (dense counts); never imports pyarrow;
+                    TableCheckState and check_batch_records check a table batch by batch (GR1)
+  content_digest.py the canonical serialisation and SHA-256 of a checked table (PQ6);
+                    column_chunk_bytes, the bytes of one chunk of a column (GR1)
   csv_io.py         the old import path, re-exporting parquet_io and table_format for the
                     calling bricks until they move; no reader or writer of its own
   pooling.py        PooledHistogram: pooled counts, never mean-of-means, tails by
                     their means for percentiles and by their moments for mean and std;
                     WeightedHistogram: histograms added with a weight each (Milestone 2);
                     linear_percentile: NumPy's linear interpolation (Milestone 3)
+  count_merge.py    merge_counts: (value, count) pairs merged exactly, PooledHistogram's merge,
+                    re-exported by pooling (was pooling._merge; GR1)
   weighted_ranks.py exact ranks of WeightedHistogram with whole-number or Fraction weights:
                     weights L / n_c as integer sums (int64, or Python integers), #128
   normalization.py  NormalizationParameters (offset, scale) and the four linear methods

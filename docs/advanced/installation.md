@@ -9,8 +9,10 @@ The image-to-scalar stain presets (`stain`: H&E, picrosirius red, trichrome; con
 scikit-image, through the optional extra `histology`:
 
 ```bash
-python -m pip install "morphobricks-normalization[histology] @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.12.0"
+python -m pip install "morphobricks-normalization[histology] @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.12.1"
 ```
+
+Upcoming release: v0.12.1 is not tagged yet.
 
 ## Development
 

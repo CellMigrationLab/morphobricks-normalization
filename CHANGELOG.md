@@ -4,7 +4,12 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
-## Unreleased
+## v0.12.1 (2026-12-20)
+
+Patch release: the repeat check no longer depends on file order and equal repeats never warn
+(fl B1-B3), and public names for the six helpers the preprocessing brick imported privately
+(roadmap GR1). No histogram, summary, scaling or normalized value changes. The preprocessing
+brick v0.11.1 pins this release.
 
 Patch of the repeat check (`compare_repeats`, `repeat_intensity_shift`; external review fl B1-B3).
 No histogram, summary, scaling, normalized value or fitted parameter changes

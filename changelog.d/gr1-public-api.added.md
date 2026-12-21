@@ -1,0 +1,1 @@
+- The helpers the other bricks import from the submodules are now in the package's `__all__`: `check_region`, `RegionMaskError`, `EMPTY_REGION`, `refuse_resolver_version`, `ResolverVersionError`, `check_rgb` and `is_integer` (roadmap GR1; the submodule routes still work).

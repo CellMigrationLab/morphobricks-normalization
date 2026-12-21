@@ -176,6 +176,8 @@ ADR 0008) without changing a histogram.
 
 ## 2. Rules of the repository
 
+**Changelog.** A PR adds `changelog.d/<branch-or-PR>.<added|changed|fixed|removed>.md`, never edits CHANGELOG.md; the release PR runs `tools/changelog.py assemble VERSION DATE` (`changelog.d/README.md`).
+
 1. **Pure library.** No widgets, notebooks, command line or folder walking. Functions
    receive pixel arrays, statistics and settings, and return statistics, parameters and
    arrays. Intensity checks return tables and warnings; the calling bricks display them.

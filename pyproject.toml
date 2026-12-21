@@ -53,6 +53,8 @@ extend-exclude = [
     "tests/spec_fixtures",
     # The Spec's ADR 0014 gates and their pin test (S9), vendored byte for byte.
     "tools/gates", "tests/test_gates_pin.py",
+    # The Spec's changelog tool, vendored byte for byte (tools/changelog.PIN).
+    "tools/changelog.py",
 ]
 
 [tool.ruff.lint]

@@ -1,0 +1,5 @@
+# The vendored changelog tool: do not edit; regenerate with MorphoBricks-Spec tools/vendor_changelog.py.
+repository = "https://github.com/CellMigrationLab/MorphoBricks-Spec"
+commit = "131339ab38d9ad679c3e2d371e67c880dc9e6475"
+source = "tools/changelog.py"
+blob = "3996701724c2ac42ba627f1f923c87d7f5c7e1a8"

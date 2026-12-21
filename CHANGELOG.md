@@ -4,6 +4,13 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
+## Unreleased
+
+Re-vendored `_brick_settings.py` at Spec blob `8f4ea7e` (Spec #146). The plane-histogram table
+writer (`write_plane_histograms`) now writes through the shared `write_via_temp` instead of its own
+temporary-file code (issue #129 stays fixed: a new table gets the umask mode, 0644 with umask 022).
+No table content changes.
+
 ## v0.12.1 (2026-12-20)
 
 Patch release: the repeat check no longer depends on file order and equal repeats never warn

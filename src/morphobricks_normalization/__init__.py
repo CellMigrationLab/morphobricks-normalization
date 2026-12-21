@@ -11,7 +11,8 @@ from ._version import __version__
 from .channels import check_channel_id, check_channel_ids
 from .checks import IntensityCheckSettings, intensity_checks, unchecked_channels
 from .content_digest import column_chunk_bytes
-from .dtypes import UnsupportedDtypeError, default_bin_count
+from .contracts import ResolverVersionError, refuse_resolver_version
+from .dtypes import UnsupportedDtypeError, default_bin_count, is_integer
 from .fitting import ChannelScopeIncompleteError, Parameters, fit, scope_incomplete
 from .histogram import (
     HistogramTail,
@@ -61,8 +62,9 @@ from .records import (
     make_plane_id,
     parse_plane_id,
 )
+from .regions import EMPTY_REGION, RegionMaskError, check_region
 from .repeat_comparison import RepeatComparison, compare_repeats
-from .rgb import apply_rgb, rgb_percentile
+from .rgb import apply_rgb, check_rgb, rgb_percentile
 from .scopes import group_key, group_name, scope_groups
 from .settings import MethodNotAllowedError, NormalizationSettings, check_settings
 from .summaries import (
@@ -89,6 +91,7 @@ from .time_series import (
 )
 
 __all__ = [
+    "EMPTY_REGION",
     "OUTPUT_FILENAME",
     "SCHEMA_VERSION",
     "SINGLE",
@@ -116,7 +119,9 @@ __all__ = [
     "PooledHistogram",
     "PooledStatistics",
     "RangeCheck",
+    "RegionMaskError",
     "RepeatComparison",
+    "ResolverVersionError",
     "TableCheckState",
     "TimeSeriesError",
     "UnsupportedDtypeError",
@@ -128,6 +133,8 @@ __all__ = [
     "check_channel_id",
     "check_channel_ids",
     "check_measurements",
+    "check_region",
+    "check_rgb",
     "check_settings",
     "column_chunk_bytes",
     "compare_repeats",
@@ -145,6 +152,7 @@ __all__ = [
     "image_summaries",
     "iter_image_summaries",
     "intensity_checks",
+    "is_integer",
     "make_plane_id",
     "match_histograms",
     "merge_counts",
@@ -156,6 +164,7 @@ __all__ = [
     "read_plane_histogram_table",
     "read_plane_histograms",
     "read_with_content_sha256",
+    "refuse_resolver_version",
     "resolve_normalization_request",
     "rgb_percentile",
     "robust_z_score",

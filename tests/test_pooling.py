@@ -16,6 +16,7 @@ from morphobricks_normalization import (
     write_plane_histograms,
     z_score,
 )
+from morphobricks_normalization.integer_representatives import occupied_representatives
 from morphobricks_normalization.pooling import (
     DEFAULT_PERCENTILES,
     WeightedHistogram,
@@ -284,3 +285,34 @@ def test_merging_by_table_equals_merging_by_sorting(seed):
     expected_arrays = _merge_by_sorting(values, counts)
     for got, expected in zip(merge_counts(values, counts), expected_arrays, strict=True):
         assert got.dtype == expected.dtype and got.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("dtype", ["u1", "i1", "u2", "i2", "u4", "i4", "u8", "i8", "f4", "f8"])
+def test_occupied_representatives_equal_those_of_every_bin(dtype):
+    """The same float64 bits, whatever the pixel type, span, bin count and range."""
+    rng = np.random.default_rng(5)
+    dtype = np.dtype(dtype)
+    if dtype.kind == "f":
+        planes = [rng.normal(0, scale, 300).astype(dtype) for scale in (1e-3, 1.0, 1e6)]
+    else:
+        info = np.iinfo(dtype)
+        spans = [2**bits for bits in (2, 7, 15, 31, 50, 55, 64) if bits <= info.bits]
+        ends = [(max(info.min, -(s // 2)), min(info.max, s // 2)) for s in spans]
+        ends += [(max(info.min, info.max - s), info.max) for s in spans]
+        planes = [rng.integers(lo, hi, 300, dtype=dtype, endpoint=True) for lo, hi in ends]
+    for plane in planes:
+        for settings in (None, ROBUST):
+            for bin_count in (7, 256):
+                histogram = compute_plane_histogram(plane, bin_count, settings=settings)
+                occupied = np.flatnonzero(histogram.counts)
+                values = occupied_representatives(histogram, occupied)
+                expected = histogram.representatives[occupied]
+                assert values.dtype == expected.dtype == np.float64
+                assert values.tobytes() == expected.tobytes()
+
+
+def test_pooling_integer_planes_computes_only_the_occupied_bins():
+    histogram = compute_plane_histogram(np.array([3, 3, 7, 65535], np.uint16))
+    pooled = PooledHistogram([histogram])
+    assert pooled.values.tolist() == [3, 7, 65535]
+    assert "representatives" not in vars(histogram)  # the cached value of all 65,536 bins

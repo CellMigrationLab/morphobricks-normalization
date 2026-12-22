@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .dtypes import is_integer
+
 if TYPE_CHECKING:  # the histogram module imports this one
     from .histogram import PlaneHistogram
 
@@ -34,11 +36,28 @@ def integer_representatives(histogram: PlaneHistogram) -> np.ndarray:
     # The histogram's own limits (int64 arrays, or Python integers for wide 64-bit ranges).
     first, last = histogram._integer_bin_limits
     if isinstance(first, np.ndarray) and not beyond_float_exact(histogram):
-        lo = histogram.binning_min
-        return ((first + lo) + (last + lo)).astype(np.float64) / 2
+        return _midpoints(first, last, histogram.binning_min)
     return np.array(
         [(first + last) / 2 for first, last in histogram.integer_bin_limits()], dtype=np.float64
     )
+
+
+def occupied_representatives(histogram: PlaneHistogram, occupied: np.ndarray) -> np.ndarray:
+    """Return ``histogram.representatives[occupied]`` for the bin indices ``occupied``.
+
+    Of an integer plane with int64 bin limits below ``2**51`` only those bins are computed:
+    a few thousand of the 65,536 of a typical uint16 plane.
+    """
+    if is_integer(histogram.dtype) and not beyond_float_exact(histogram):
+        first, last = histogram._integer_bin_limits
+        if isinstance(first, np.ndarray):
+            return _midpoints(first[occupied], last[occupied], histogram.binning_min)
+    return histogram.representatives[occupied]
+
+
+def _midpoints(first: np.ndarray, last: np.ndarray, lo: int) -> np.ndarray:
+    """Return the midpoints of bins given by int64 offsets from ``lo``, below ``2**51``."""
+    return ((first + lo) + (last + lo)).astype(np.float64) / 2
 
 
 def beyond_float_exact(histogram: PlaneHistogram) -> bool:

@@ -464,6 +464,88 @@ def test_saturated_count_is_exact_or_none(seed):
         assert count is not None
 
 
+def _count_or_none(plane, histogram, level):
+    """The pixels at or above ``level``, or None where contract §7.1 makes them unknown."""
+    if plane.max() < level or plane.min() >= level:
+        return np.count_nonzero(plane >= level)
+    if histogram.overflow.count and histogram.binning_max + 1 < level:
+        return None
+    if histogram.underflow.count and histogram.binning_min > level:
+        return None
+    for (first, last), count in zip(
+        histogram.integer_bin_limits(), histogram.counts.tolist(), strict=True
+    ):
+        if count and first < level <= last:
+            return None
+    return np.count_nonzero(plane >= level)
+
+
+SATURATION_DTYPES = [np.dtype(f"{kind}{size}") for kind in "iu" for size in (1, 2, 4, 8)]
+
+
+@pytest.mark.parametrize("dtype", SATURATION_DTYPES, ids=str)
+@pytest.mark.parametrize("histogram_range", ["minmax", "robust"])
+def test_saturated_count_equals_the_direct_count_or_none(dtype, histogram_range):
+    """Every pixel type, narrow to full spans, tails, coarse bins and significant bits."""
+    rng = np.random.default_rng(11)
+    info = np.iinfo(dtype)
+    top = int(info.max)
+    settings = HistogramSettings(histogram_range=histogram_range, robust_quantiles=(5.0, 95.0))
+    outcomes = set()
+    for bits in (None, info.bits - 1, info.bits // 2):
+        level = top if bits is None else min(2**bits - 1, top)
+        for span in (3, 100, 2 ** (info.bits // 2), 2 ** (info.bits - 2), 2**info.bits):
+            low = max(int(info.min), level - span)
+            high = min(top, level + span // 3)
+            for saturated in (0, 1, 30, 300):
+                plane = rng.integers(low, high, 300, dtype=dtype, endpoint=True)
+                if saturated == 0:
+                    plane = np.minimum(plane, np.array(level - 1, dtype))
+                plane[:saturated] = level
+                for bin_count in (2, 7, 256):
+                    histogram = compute_plane_histogram(plane, bin_count, settings=settings)
+                    count = saturated_count(histogram, bits)
+                    assert count == _count_or_none(plane, histogram, level)
+                    assert count is None or type(count) is int
+                    outcomes.add("unknown" if count is None else min(count, 1))
+    assert outcomes == {"unknown", 0, 1}
+
+
+@pytest.mark.parametrize("dtype", [np.uint64, np.int64])
+def test_saturated_count_of_a_wide_64_bit_range_is_exact(dtype):
+    """The limits are Python integers there: values float64 or int64 cannot tell apart."""
+    info = np.iinfo(dtype)
+    top = int(info.max)
+    plane = np.array([int(info.min), 5, top - 1, top, top], dtype)
+    histogram = compute_plane_histogram(plane, 256)
+    assert isinstance(histogram._integer_bin_limits[0], list)
+    assert saturated_count(histogram) is None
+    # 2**60 values from level - 2**59: the level is the first value of bin 128, and the value
+    # one below it (the same float64) is in bin 127, so the count is known.
+    level = 2**62 - 1
+    low = level - 2**59
+    plane = np.array([low, level - 1, level, level, low + 2**60 - 1], dtype)
+    histogram = compute_plane_histogram(plane, 256)
+    assert isinstance(histogram._integer_bin_limits[0], list)
+    assert histogram.integer_bin_limits()[128][0] == level
+    assert saturated_count(histogram, 62) == 3
+    robust = HistogramSettings(histogram_range="robust", robust_quantiles=(1.0, 90.0))
+    plane = np.array([int(info.min)] * 10 + [top - 1] * 85 + [top] * 5, dtype)
+    histogram = compute_plane_histogram(plane, 256, settings=robust)
+    assert (histogram.binning_max, histogram.overflow.count) == (top - 1, 5)
+    assert saturated_count(histogram) == 5
+
+
+def test_saturated_count_builds_no_list_of_every_bin(monkeypatch):
+    """The int64 limits are searched; the 65,536 Python pairs are only for wide 64-bit ranges."""
+    histogram = compute_plane_histogram(np.array([0, 4095, 65535, 65535], np.uint16))
+    monkeypatch.setattr(
+        type(histogram), "integer_bin_limits", lambda self: pytest.fail("a list of every bin")
+    )
+    assert saturated_count(histogram) == 2
+    assert saturated_count(histogram, 12) == 3
+
+
 @pytest.mark.parametrize("bits", [0, 17, -1, True, 12.0, "12"])
 def test_saturated_count_refuses_bits_outside_the_pixel_type(bits):
     histogram = compute_plane_histogram(np.array([1, 2, 3], np.uint16))

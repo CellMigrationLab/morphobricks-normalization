@@ -41,6 +41,7 @@ import numpy as np
 
 from .count_merge import merge_counts
 from .histogram import PlaneHistogram
+from .integer_representatives import occupied_representatives
 from .integrity import INT64_MAX
 from .radix_selection import inverse_cdf_rank, percent_fraction
 from .records import PlaneRecord
@@ -219,8 +220,8 @@ class PooledHistogram(_HistogramStatistics):
                 self.n_excluded_planes += 1
                 continue
             self.n_planes += 1
-            occupied = hist.counts > 0
-            values.append(hist.representatives[occupied])
+            occupied = np.flatnonzero(hist.counts > 0)
+            values.append(occupied_representatives(hist, occupied))
             weights.append(hist.counts[occupied])
             bin_values.append(values[-1])
             bin_weights.append(weights[-1])

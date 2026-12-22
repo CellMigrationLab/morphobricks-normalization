@@ -1,0 +1,1 @@
+- Histograms of float planes without NaN or infinite pixels are faster and need less memory: finite pixels are no longer copied. The results are unchanged.

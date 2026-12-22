@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from morphobricks_normalization import (
+    HistogramSettings,
     NormalizationSettings,
     PlaneRecord,
     PooledHistogram,
@@ -22,6 +23,7 @@ from morphobricks_normalization.integer_bins import (
     integer_bin_starts,
     search_starts,
 )
+from morphobricks_normalization.integrity import finite_values
 
 rng = np.random.default_rng(42)
 
@@ -484,3 +486,23 @@ def test_64_bit_bound_survives_the_statistics_file(tmp_path):
     assert read.pixel_min == 2**53 + 1 and read.pixel_max == 2**53 + 4
     assert read.max_representative_error == hist.max_representative_error == 1.0
     assert not read.is_exact
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("histogram_range", ["minmax", "robust"])
+def test_a_finite_float_plane_is_read_uncopied_and_never_written(dtype, histogram_range):
+    """The caller's pixels are used directly: read-only ones work, and nothing changes them."""
+    settings = HistogramSettings(histogram_range=histogram_range)
+    plane = np.random.default_rng(6).normal(10, 3, (40, 50)).astype(dtype)
+    before = plane.copy()
+    plane.flags.writeable = False
+    assert finite_values(plane.ravel()).base is plane
+    histogram = compute_plane_histogram(plane, 100, settings=settings)
+    assert plane.tobytes() == before.tobytes()
+    # The same finite pixels with others to leave out: the copying route, the same bins.
+    mixed = np.concatenate([plane.ravel(), np.array([np.nan, np.inf, -np.inf], dtype)])
+    other = compute_plane_histogram(mixed, 100, settings=settings)
+    assert other.non_finite_pixel_count == 3
+    np.testing.assert_array_equal(histogram.counts, other.counts)
+    assert (histogram.underflow, histogram.overflow) == (other.underflow, other.overflow)
+    assert (histogram.binning_min, histogram.binning_max) == (other.binning_min, other.binning_max)

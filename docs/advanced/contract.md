@@ -514,6 +514,19 @@ the signatures of the three functions are pinned. The private names stay as alia
 calling brick has moved, so a release pinned to v0.12.0 keeps working; their removal will be a
 **Breaking** change.
 
+**Shared names at the package root.** Four names the other bricks import from the submodules that
+define them are also in the root's `__all__`: the same objects, with their rules unchanged. The
+submodule routes stay.
+
+| Name | Defined in | What it is |
+|---|---|---|
+| `CHANNEL_ID_PATTERN` | `channels` | The compiled Token rule of a channel ID (experiment-v1 §3.2). Match it whole, with `fullmatch`. It is the spelling only: `check_channel_id` also refuses the missing-value words and the reserved list. |
+| `DEFAULT_PERCENTILE` | `ranges` (also `settings`) | The default `(low, high)` percentiles, `(1.0, 99.8)` (§8.3). |
+| `RGB_CHANNELS` | `rgb` | The channel IDs of an RGB imaging unit in source order, `("R", "G", "B")` (experiment-v1 §4.4b). |
+| `canonical_scope(scope, where, *, stacklevel=3)` | `scope_words` | The scope word `scope` is read as: `"fov"` for the old `"image"`, with a `DeprecationWarning` that starts with `where`; any other value unchanged, not checked (§4.1). |
+
+`tests/test_cross_brick_names.py` holds each root name and its submodule's to one object.
+
 ---
 
 ## 3. Methods
@@ -1484,8 +1497,8 @@ The calling brick stores the run's settings once per run, as an ADR 0011 setting
 effective settings, TOML (JSON by a `.json` suffix), `settings_version = 1` and one `[common]`
 section holding every key below. The keys, their defaults, units and help are declared once, in
 the package data `defaults.toml`; a test keeps them equal to `NormalizationSettings`.
-`DEFAULT_PERCENTILE = (1.0, 99.8)` is declared in `settings.py`; other bricks keep copies held
-equal by their own tests.
+`DEFAULT_PERCENTILE = (1.0, 99.8)` is declared once, in `ranges.py`, and given by `settings` and
+the package root too (§2.3); a brick that keeps a copy holds it equal by its own tests.
 
 ```toml
 settings_version = 1

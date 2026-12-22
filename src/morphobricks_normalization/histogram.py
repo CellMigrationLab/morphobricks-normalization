@@ -64,7 +64,7 @@ from .integer_representatives import (
     integer_representatives,
     wide_integer_error,
 )
-from .integrity import check_histogram, check_tail, checked_blocks
+from .integrity import check_histogram, check_tail, checked_blocks, finite_values
 from .radix_selection import (
     DIGIT_VALUES,
     Order,
@@ -514,7 +514,7 @@ def _wide_histogram(
     lo = hi = None
     for values in checked_blocks(blocks(), dtype):
         total += int(values.size)
-        finite = values if integer else values[np.isfinite(values)]
+        finite = values if integer else finite_values(values)
         if finite.size == 0:
             continue
         valid += int(finite.size)
@@ -535,7 +535,7 @@ def _wide_histogram(
     shared_round = 0 if settings.robust else 1
     while selection.rounds_left > shared_round:
         for values in checked_blocks(blocks(), dtype):
-            finite = values if integer else values[np.isfinite(values)]
+            finite = values if integer else finite_values(values)
             if finite.size:
                 selection.feed(ordered_keys(finite, dtype))
         selection.end_round()
@@ -640,7 +640,7 @@ def _float_bins(
         counts[0] = valid
         return counts
     for values in checked_blocks(blocks(), dtype):
-        finite = values[np.isfinite(values)]
+        finite = finite_values(values)
         if finite.size == 0:
             continue
         if selection is not None:
@@ -652,9 +652,9 @@ def _float_bins(
                 # Robust limits that coincide: every pixel inside them has that value.
                 counts[0] += finite.size
                 continue
-        index = np.floor(float_bin_position(finite, lo, hi, n)).astype(np.int64)
-        np.clip(index, 0, n - 1, out=index)
-        counts += np.bincount(index, minlength=n)
+        position = float_bin_position(finite, lo, hi, n)
+        index = np.floor(position, out=position).astype(np.int64)
+        counts += np.bincount(np.clip(index, 0, n - 1, out=index), minlength=n)
     return counts
 
 

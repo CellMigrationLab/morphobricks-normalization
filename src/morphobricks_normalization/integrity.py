@@ -76,6 +76,15 @@ def checked_blocks(blocks: Iterable[np.ndarray], dtype: np.dtype) -> Iterator[np
         yield values
 
 
+def finite_values(values: np.ndarray) -> np.ndarray:
+    """Return the finite values of a float block: the block itself, uncopied, if all are.
+
+    The result can be the caller's own pixels, so it is only read, never written to.
+    """
+    finite = np.isfinite(values)
+    return values if finite.all() else values[finite]
+
+
 def pixel_count(value: object, name: str) -> int:
     """Return ``value`` as a Python int if it is a whole number of pixels.
 

@@ -24,7 +24,10 @@ def float_bin_position(values: np.ndarray | float, lo: float, hi: float, n: int)
     values = np.asarray(values, dtype=np.float64)
     half_range = hi * 0.5 - lo * 0.5  # halving keeps the range finite
     if halving_is_exact(lo, hi, half_range, n):
-        return (values * 0.5 - lo * 0.5) * (n / half_range)
+        position = values * 0.5  # a new array, then worked on in place: one array, not three
+        position -= lo * 0.5
+        position *= n / half_range
+        return position
     span = hi - lo
     if math.isfinite(span):
         return (values - lo) / span * n

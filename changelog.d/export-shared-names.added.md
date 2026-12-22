@@ -1,0 +1,1 @@
+- `CHANNEL_ID_PATTERN`, `DEFAULT_PERCENTILE`, `RGB_CHANNELS` and `canonical_scope`, which other bricks import from the submodules, are now in the package's `__all__` and documented (contract §2.3). They are the same objects, and the submodule routes still work.

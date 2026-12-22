@@ -1,0 +1,1 @@
+- `image_summaries` and `saturated_count` are faster for images with saturated pixels: the bins at the saturation level are found in the histogram's int64 bin limits instead of a Python list of every bin. The results are unchanged.

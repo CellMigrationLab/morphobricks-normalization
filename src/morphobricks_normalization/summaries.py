@@ -463,12 +463,25 @@ def _count_at_or_above(histogram: PlaneHistogram, level: int) -> int | None:
     if not histogram.underflow.is_empty and histogram.binning_min > level:
         # The underflow holds pixel_min < level up to binning_min - 1 >= level.
         return None
+    if histogram.binning_max < level:
+        return total  # Every bin lies below the level.
+    first, last = histogram._integer_bin_limits
+    if isinstance(first, np.ndarray):
+        # The bins are in order: those from ``reached`` on hold only values at or above the
+        # level, and of those before it only the last can hold the level itself. Here
+        # binning_min <= level <= binning_max, so the offset fits int64.
+        offset = level - histogram.binning_min
+        reached = int(np.searchsorted(first, offset))
+        if reached and histogram.counts[reached - 1] and last[reached - 1] >= offset:
+            return None
+        return total + int(histogram.counts[reached:].sum())
+    # A wide 64-bit range: exact Python integers.
     limits = histogram.integer_bin_limits()
     for index in np.flatnonzero(histogram.counts)[::-1].tolist():
-        first, last = limits[index]
-        if first >= level:
+        low, high = limits[index]
+        if low >= level:
             total += int(histogram.counts[index])
-        elif last >= level:
+        elif high >= level:
             return None
         else:
             break

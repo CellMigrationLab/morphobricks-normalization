@@ -1,0 +1,1 @@
+- NumPy 2.0 or newer is needed (before: 1.24), as the preprocessing brick already does.

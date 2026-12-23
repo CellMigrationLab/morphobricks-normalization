@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Processing",
 ]
 dependencies = [
-    "numpy>=1.24",
+    "numpy>=2.0",
     # plane_histograms.parquet, schema version 6 (Spec ADR 0008 PQ8): imported only when a
     # table is read or written. No upper bound: the release gate runs the floor and the latest.
     "pyarrow>=18",

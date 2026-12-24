@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .float_text import canonical_zero
-from .parameter_checks import check_offset_scale
+from .parameter_checks import check_offset_scale, check_percentiles
 from .pooling import PooledHistogram
 
 # Makes the MAD a consistent estimator of the standard deviation for normal data.
@@ -123,8 +123,7 @@ def percentile_range(
     pooled: PooledHistogram, low: float = 1.0, high: float = 99.8
 ) -> NormalizationParameters:
     """Scale the ``low`` percentile to 0 and the ``high`` percentile to 1."""
-    if not 0 <= low < high <= 100:
-        raise ValueError(f"Expected 0 <= low < high <= 100; got low={low}, high={high}.")
+    check_percentiles(low, high)
     lower = pooled.percentile(low)
     return _parameters(percentile_name(low, high), lower, pooled.percentile(high) - lower)
 

@@ -97,13 +97,10 @@ def needs_exact(deviation: float, values: Callable[[], np.ndarray], consistency:
         return True
     if not deviation < 2 * _TINY:  # float64's error near 2**-1022 is far below 2**-1022
         return False
-    exact = sorted(Fraction(float(v)) for v in values())
-    centre = _exact_median(exact)
-    mad = _exact_median(sorted(abs(x - centre) for x in exact))
+    _, mad, variance = _exact_spread(values())
     if mad > 0:
         return Fraction(float(consistency)) * mad < _TINY
-    average = sum(exact) / len(exact)
-    return sum((x - average) ** 2 for x in exact) / (len(exact) - 1) < Fraction(_TINY) ** 2
+    return variance < Fraction(_TINY) ** 2
 
 
 def mad_lost(values: np.ndarray, centre: float) -> bool:
@@ -127,11 +124,9 @@ def exact_comparison(value: float, values: np.ndarray, limit: float, consistency
     reference exceeds ``limit`` deviations (for the SD, compared squared, so no square root is
     rounded). The distance and the deviation are given rounded only for the message.
     """
-    exact = sorted(Fraction(float(v)) for v in values)
-    centre = _exact_median(exact)
+    centre, mad, variance = _exact_spread(values)
     gap = abs(Fraction(float(value)) - centre)
     bound = Fraction(float(limit))
-    mad = _exact_median(sorted(abs(x - centre) for x in exact))
     with localcontext() as context:
         context.prec = 30
         if mad > 0:
@@ -140,14 +135,20 @@ def exact_comparison(value: float, values: np.ndarray, limit: float, consistency
             ratio = _decimal(gap / deviation)
             shown = _decimal(deviation)
         else:
-            average = sum(exact) / len(exact)
-            variance = sum((x - average) ** 2 for x in exact) / (len(exact) - 1)
             beyond = gap * gap > bound * bound * variance
             ratio = _decimal(gap * gap / variance).sqrt()
             shown = _decimal(variance).sqrt()
         context.prec = 6
         text = f"{(+shown).normalize():g}".replace("E", "e")
     return Exact(beyond, float(ratio), text, mad == 0)
+
+
+def _exact_spread(values: np.ndarray) -> tuple[Fraction, Fraction, Fraction]:
+    """Return the exact median, MAD and sample variance of ``values``."""
+    exact = sorted(Fraction(float(v)) for v in values)
+    centre, average = _exact_median(exact), sum(exact) / len(exact)
+    variance = sum((x - average) ** 2 for x in exact) / (len(exact) - 1)
+    return centre, _exact_median(sorted(abs(x - centre) for x in exact)), variance
 
 
 def _exact_median(ordered: list[Fraction]) -> Fraction:

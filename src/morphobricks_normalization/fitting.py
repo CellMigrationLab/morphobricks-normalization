@@ -49,7 +49,14 @@ from .normalization import (
     z_score,
 )
 from .parameter_checks import check_group
-from .parameters import COLUMNS, Parameters, channel_axis_index, offset_column, scale_column
+from .parameters import (
+    COLUMNS,
+    Parameters,
+    array_channel_ids,
+    channel_axis_index,
+    offset_column,
+    scale_column,
+)
 from .pooling import NoValidPixelsError, PooledHistogram, WeightedHistogram
 from .records import PlaneRecord, duplicate_planes
 from .rgb import (
@@ -420,17 +427,7 @@ def _pixel_channel_ids(
             "one ID of an array without a channel axis): parameters are named by channel ID, "
             "never by position."
         )
-    ids = check_channel_ids(channels, "fit")
-    count = (
-        1 if channel_axis is None else pixels.shape[channel_axis_index(channel_axis, pixels.ndim)]
-    )
-    if len(ids) != count:
-        where = "without a channel axis" if channel_axis is None else f"along axis {channel_axis}"
-        raise ValueError(
-            f"The pixel array has {count} channel(s) {where}, but {len(ids)} channel ID(s) were "
-            f"given ({', '.join(ids)})."
-        )
-    return ids
+    return array_channel_ids(channels, pixels, channel_axis, "fit")
 
 
 def _pixel_histograms(pixels: np.ndarray, channel_axis: int | None) -> list[PlaneHistogram]:

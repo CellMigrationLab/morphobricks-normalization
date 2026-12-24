@@ -15,9 +15,9 @@ import pytest
 from morphobricks_normalization import compute_plane_histogram
 from morphobricks_normalization.bin_centres import float_bin_centres, float_bin_position
 from morphobricks_normalization.bin_reachability import (
-    centres_map_back,
+    _first_keys,
+    _from_ordered_key,
     float_bin_indices,
-    reachable_float_bins,
 )
 
 SMALLEST_SUBNORMAL = 5e-324
@@ -45,6 +45,17 @@ STARTS = (
     float(np.nextafter(MAX, 0.0)),
 )
 STEPS = (1, 2, 3, 4, 5, 6, 7, 8, 11, 20, 33, 100)
+
+
+def reachable_float_bins(lo: float, hi: float, n: int) -> np.ndarray:
+    """Mark the bins some float64 in ``[lo, hi]`` falls in: the first one at or above each bin."""
+    first = _from_ordered_key(_first_keys(lo, hi, n))
+    return float_bin_indices(first, lo, hi, n) == np.arange(n)
+
+
+def centres_map_back(lo: float, hi: float, n: int) -> np.ndarray:
+    """Mark the bins whose centre falls in that same bin."""
+    return float_bin_indices(float_bin_centres(lo, hi, n), lo, hi, n) == np.arange(n)
 
 
 def representable(lo: float, steps: int) -> np.ndarray:

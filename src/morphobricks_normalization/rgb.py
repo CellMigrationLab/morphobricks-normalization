@@ -24,6 +24,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
+from .parameter_checks import check_percentiles
 from .pooling import PooledHistogram, WeightedHistogram
 from .records import PlaneRecord
 from .summaries import IncompatibleSummariesError
@@ -54,8 +55,7 @@ def rgb_percentile(
     offset, scale : float
         ``P(low)`` and ``P(high) - P(low) + 1e-20``, the scale never zero.
     """
-    if not 0 <= low < high <= 100:
-        raise ValueError(f"Expected 0 <= low < high <= 100; got low={low}, high={high}.")
+    check_percentiles(low, high)
     lower = pooled.linear_percentile(low)
     upper = pooled.linear_percentile(high)
     return lower, upper - lower + EPSILON

@@ -16,9 +16,7 @@ MorphoBricks brick exposes under the same names (ADR 0011), built on the vendore
 
 Every value is checked by :class:`NormalizationSettings` when settings are loaded, updated
 or saved. The old scope word ``image`` is read as ``fov`` with a :class:`DeprecationWarning`
-and never written. The flat mapping of ``to_dict()`` (v0.8.0 and earlier) stays readable by
-:func:`load_settings`; ``to_dict`` and ``from_dict`` were removed in v0.10.0 (deprecated in
-v0.9.0).
+and never written. The flat mapping of v0.8.0 and earlier (keys at the top level) is refused.
 
 Options that have no effect for the chosen method or scope (for example the
 percentiles of a z-score, or the pooling weight of the FOV scope) are reset to
@@ -30,7 +28,6 @@ from __future__ import annotations
 import copy
 import functools
 import os
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from importlib import resources
@@ -59,19 +56,6 @@ DEFAULTS_FILE = "defaults.toml"
 # Written names of the methods without options (contract §3.1); the same names
 # the functions of ``normalization.py`` give their parameters.
 _METHOD_NAMES = {"minmax": "min-max", "zscore": "z-score", "robust_zscore": "robust z-score"}
-
-_KEYS = (
-    "library_version",
-    "image_type",
-    "method",
-    "percentile",
-    "consistency",
-    "scope",
-    "pooling",
-    "per_time_point",
-    "partial_channels",
-)
-
 
 _RGB_METHOD_MESSAGE = (
     "RGB images are normalized with StarDist's percentile method only, which scales the three "
@@ -275,9 +259,8 @@ def load_settings(path_or_mapping: str | os.PathLike | Mapping | None = None) ->
     path_or_mapping
         A TOML settings file (JSON by its ``.json`` suffix) or a mapping of the same shape
         (``{"common": {"scope": "fov"}}``); it may set only what it changes. None gives
-        :func:`default_settings`. The flat mapping of ``to_dict()`` (v0.8.0 and earlier, with
-        ``library_version``) is read too, with a :class:`DeprecationWarning`; a missing
-        ``scope`` in it is ``"fov"``, the default of the versions that wrote it.
+        :func:`default_settings`. The flat mapping of v0.8.0 and earlier (keys at the top
+        level) is refused, naming the shape to write.
 
     Returns
     -------
@@ -288,15 +271,20 @@ def load_settings(path_or_mapping: str | os.PathLike | Mapping | None = None) ->
     Raises
     ------
     ValueError
-        A ``SettingsError`` for an unknown section or key or another ``settings_version``;
+        A ``SettingsError`` for an unknown section or key, another ``settings_version`` or
+        the flat mapping of v0.8.0;
         otherwise the message of :class:`NormalizationSettings` for a value it refuses.
     """
     if path_or_mapping is None:
         return default_settings()
     data = _brick_settings._read(path_or_mapping)  # one reader of files: the vendored module's
-    if _is_flat(data):
-        _deprecated("A flat normalization settings mapping (to_dict(), v0.8.0)", "save_settings()")
-        data = _from_flat(data)
+    names = {field.name for field in fields(NormalizationSettings)} | {"library_version"}
+    if not {"settings_version", _brick_settings.COMMON} & set(data) and names & set(data):
+        raise _brick_settings.SettingsError(
+            "These normalization settings are in the flat form of v0.8.0 and earlier, which is "
+            "no longer read. Write the keys in a [common] section, without library_version, and "
+            'add scope = "fov" if they name no scope (the default of those versions).'
+        )
     return _checked(_brick_settings.load_settings(data, _defaults()))
 
 
@@ -346,34 +334,6 @@ def _checked(settings: Mapping) -> dict[str, Any]:
         out[_brick_settings.COMMON] = common
     NormalizationSettings(**request_parameters(out))
     return out
-
-
-def _is_flat(data: Mapping) -> bool:
-    """Return whether ``data`` is the flat mapping of ``to_dict()`` rather than ADR 0011's."""
-    if "settings_version" in data or _brick_settings.COMMON in data:
-        return False
-    return any(key in _KEYS for key in data)
-
-
-def _from_flat(data: Mapping) -> dict[str, Any]:
-    """Return the flat mapping of ``to_dict()`` as an ADR 0011 settings mapping.
-
-    ``library_version`` was not checked and is dropped. A missing ``scope`` is ``fov``, the
-    default when the mapping was written, so an old file keeps its meaning.
-    """
-    common = {key: value for key, value in data.items() if key != "library_version"}
-    common.setdefault("scope", "fov")
-    return {"settings_version": _brick_settings.SETTINGS_VERSION, "common": common}
-
-
-def _deprecated(old: str, new: str) -> None:
-    """Warn that ``old`` is deprecated and removed in v0.10.0, naming ``new``."""
-    warnings.warn(
-        f"{old} is deprecated and will be removed in normalization v0.10.0; use {new} "
-        "(MorphoBricks-Spec ADR 0011). Files it wrote stay readable by load_settings().",
-        DeprecationWarning,
-        stacklevel=3,
-    )
 
 
 def _percentile_pair(value: Any) -> tuple[float, float]:

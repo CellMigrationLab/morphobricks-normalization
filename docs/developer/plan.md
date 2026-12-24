@@ -644,8 +644,9 @@ edit, save and pass settings", accepted; owner decisions 2, 4, 6, 7 and 10 of th
     (it was `image`): `fov` is the old `image` (all Z and T planes of one image), `plane` is new
     (one Z and T of one image, group `plane_id`, `per_time_point` reset). `image` is read as
     `fov` forever, with a `DeprecationWarning`, and never written. `to_dict` and `from_dict`
-    of `NormalizationSettings` are deprecated and removed in v0.10.0; what they wrote stays
-    readable by `load_settings`, with its old meaning (a missing scope is `fov`). The stain
+    of `NormalizationSettings` are deprecated and removed in v0.10.0. What they wrote is no
+    longer read (approved by the owner on 24 December 2026): `load_settings` refuses it, saying
+    what to write instead. The stain
     presets registry is data, not settings, and is unchanged. Released first, as a minor
     version, because CellPatcher and preprocessing build on the new scope words (contract
     §4.1, §8.3).

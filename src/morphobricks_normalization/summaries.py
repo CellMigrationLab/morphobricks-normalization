@@ -35,6 +35,7 @@ from .channels import check_channel_ids
 from .dtypes import is_integer
 from .float_text import positive_zero
 from .histogram import PlaneHistogram
+from .parameter_checks import check_percentiles
 from .pooling import NoValidPixelsError, PooledHistogram
 from .records import PlaneRecord, duplicate_planes, same_channels_per_image
 from .settings import DEFAULT_PERCENTILE
@@ -256,8 +257,7 @@ def summary_order(summary: ImageSummary) -> tuple[str, ...]:
 
 def _check_percentile(percentile: tuple[float, float]) -> tuple[float, float]:
     low, high = (float(q) for q in percentile)
-    if not 0 <= low < high <= 100:
-        raise ValueError(f"Expected 0 <= low < high <= 100; got low={low}, high={high}.")
+    check_percentiles(low, high)
     return low, high
 
 

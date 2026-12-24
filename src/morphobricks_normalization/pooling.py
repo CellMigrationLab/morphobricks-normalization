@@ -33,7 +33,7 @@ Accuracy
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -100,10 +100,9 @@ class _HistogramStatistics:
 
     A subclass sets ``values`` (sorted representatives), ``_frequencies`` (their counts or
     weights), ``bin_values`` and ``_bin_frequencies`` (the bins alone, without the tails),
-    ``tails``, ``_cumulative`` and ``_total``, and defines :meth:`_index` and
-    :meth:`_mad_total`. Each keeps its own rank rule (an integer rank for pixel counts, a
-    float comparison for weights) and its own totals, so the numbers are those each class
-    computed before this base existed, bit for bit.
+    ``tails``, ``_cumulative`` and ``_total``, and defines :meth:`_index`.
+    Each keeps its own rank rule (an integer rank for pixel counts, a float comparison for
+    weights) and its own totals.
     """
 
     values: np.ndarray
@@ -117,10 +116,6 @@ class _HistogramStatistics:
     @staticmethod
     def _index(cumulative: np.ndarray, total: float, q: float) -> int:
         """Return the position of the ``q`` percentile in ``cumulative`` of ``total``."""
-        raise NotImplementedError
-
-    def _mad_total(self, cumulative: np.ndarray) -> float:
-        """Return the total the MAD's percentile is taken of, given the reordered ``cumulative``."""
         raise NotImplementedError
 
     @property
@@ -165,10 +160,18 @@ class _HistogramStatistics:
     @property
     def mad(self) -> float:
         """Median absolute deviation from the median (unscaled)."""
+        return self._deviation(self._frequencies, self._index)
+
+    def _deviation(self, frequencies: np.ndarray, index: Callable[..., int]) -> float:
+        """Return the MAD with these frequencies; ``index`` is the rank rule.
+
+        Its total is the reordered cumulative sum's last entry: the exact pixel count, or for
+        float64 weights a sum with its own rounding.
+        """
         deviations = np.abs(self.values - self.median)
         order = np.argsort(deviations, kind="stable")
-        cumulative = np.cumsum(self._frequencies[order])
-        return float(deviations[order][self._index(cumulative, self._mad_total(cumulative), 50)])
+        cumulative = np.cumsum(frequencies[order])
+        return float(deviations[order][index(cumulative, cumulative[-1], 50)])
 
 
 class PooledHistogram(_HistogramStatistics):
@@ -263,10 +266,6 @@ class PooledHistogram(_HistogramStatistics):
         """Return the entry of the exact integer rank ``max(1, ceil(q · total / 100))`` (bt B2)."""
         return _inverse_cdf_index(cumulative, total, q)
 
-    def _mad_total(self, cumulative: np.ndarray) -> float:
-        """Return the exact pixel count."""
-        return self.pixel_count
-
     def summary(self, percentiles: Sequence[float] = DEFAULT_PERCENTILES) -> PooledStatistics:
         """Return the standard set of statistics for this group."""
         return PooledStatistics(
@@ -330,31 +329,22 @@ class WeightedHistogram(_HistogramStatistics):
         self.minimum = min(part.minimum for part in parts)
         self.maximum = max(part.maximum for part in parts)
         self.max_representative_error = max(part.max_representative_error for part in parts)
-        merged, inverse = np.unique(
-            np.concatenate([part.values for part in parts]), return_inverse=True
+        scales = [float(w) for w in weights]
+        self.values, self.weights = _merge_weighted(
+            [part.values for part in parts], [part.counts for part in parts], scales
         )
-        scaled = np.concatenate(
-            [part.counts * float(w) for part, w in zip(parts, weights, strict=True)]
-        )
-        self.values = merged
-        self.weights = np.bincount(inverse, weights=scaled)
         self._cumulative = np.cumsum(self.weights)
         self.total_weight = float(self._cumulative[-1])
         # Tails with their count scaled by their part's weight (mean and spread unchanged).
         self.tails = [
-            (count * float(w), mean, std)
-            for part, w in zip(parts, weights, strict=True)
+            (count * scale, mean, std)
+            for part, scale in zip(parts, scales, strict=True)
             for count, mean, std in part.tails
         ]
         if self.tails:
-            merged, inverse = np.unique(
-                np.concatenate([part.bin_values for part in parts]), return_inverse=True
+            self.bin_values, self.bin_weights = _merge_weighted(
+                [part.bin_values for part in parts], [part.bin_counts for part in parts], scales
             )
-            scaled = np.concatenate(
-                [part.bin_counts * float(w) for part, w in zip(parts, weights, strict=True)]
-            )
-            self.bin_values = merged
-            self.bin_weights = np.bincount(inverse, weights=scaled, minlength=merged.size)
         else:
             self.bin_values, self.bin_weights = self.values, self.weights
         self._frequencies, self._bin_frequencies = self.weights, self.bin_weights
@@ -372,10 +362,6 @@ class WeightedHistogram(_HistogramStatistics):
     def _index(cumulative: np.ndarray, total: float, q: float) -> int:
         """Return the first entry whose cumulative weight reaches ``q / 100 * total``."""
         return _weighted_index(cumulative, total, q)
-
-    def _mad_total(self, cumulative: np.ndarray) -> float:
-        """Return the reordered cumulative weight's last entry (its own float64 rounding)."""
-        return cumulative[-1]
 
     def percentile(self, q: float) -> float:
         """Inverse-CDF percentile, ``q`` in percent (0-100); exact weights give exact ranks."""
@@ -399,11 +385,7 @@ class WeightedHistogram(_HistogramStatistics):
         """Median absolute deviation from the median (unscaled); exact weights give exact ranks."""
         if self._exact is None:
             return super().mad
-        frequencies, _, total, _ = self._exact
-        deviations = np.abs(self.values - self.median)
-        order = np.argsort(deviations, kind="stable")
-        cumulative = np.cumsum(frequencies[order])
-        return float(deviations[order][rank_index(cumulative, total, 50)])
+        return self._deviation(self._exact[0], rank_index)
 
 
 def pooled_statistics(
@@ -502,6 +484,15 @@ def _channel_histogram(record: PlaneRecord, channel: str | None) -> PlaneHistogr
             )
         return record.histograms[0]
     return record.channel_histogram(channel)
+
+
+def _merge_weighted(
+    values: list[np.ndarray], counts: list[np.ndarray], scales: list[float]
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the sorted distinct values and the float64 sum of ``counts * scale`` at each."""
+    merged, inverse = np.unique(np.concatenate(values), return_inverse=True)
+    scaled = np.concatenate([c * scale for c, scale in zip(counts, scales, strict=True)])
+    return merged, np.bincount(inverse, weights=scaled)
 
 
 def _check_percent(q: float) -> None:

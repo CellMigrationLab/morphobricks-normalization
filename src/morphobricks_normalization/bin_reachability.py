@@ -1,15 +1,11 @@
-"""Which float bins a representable value can fall in, and whether centres map back to them.
+"""The binning of float pixels as a function, and the bins' exact bound.
 
 When ``[lo, hi]`` holds fewer float64 values than there are bins (for example
 ``[0, 5e-324]`` with 4 bins), some bins can hold no value at all. Those bins may share a
-representative centre; the invariant is for the others. This module states it as code:
-
-- :func:`float_bin_indices` is the binning of the histograms, as a function;
-- :func:`reachable_float_bins` marks the bins some float64 value in the range falls in;
-- :func:`centres_map_back` marks the bins whose centre falls in that same bin.
-
-Every reachable bin must be one whose centre maps back to it. Nothing here changes how
-pixels are binned or where centres are placed.
+representative centre; every other bin's centre must map back to it (tested in
+``tests/test_bin_reachability.py``). :func:`float_bin_indices` is the binning of the histograms;
+:func:`float_bin_bound` measures over the reachable bins only. Nothing here changes how pixels
+are binned or where centres are placed.
 """
 
 from __future__ import annotations
@@ -45,30 +41,6 @@ def float_bin_indices(values: np.ndarray | float, lo: float, hi: float, n: int) 
         return np.zeros(values.shape, dtype=np.int64)
     index = np.floor(float_bin_position(values, lo, hi, n)).astype(np.int64)
     return np.clip(index, 0, n - 1)
-
-
-def reachable_float_bins(lo: float, hi: float, n: int) -> np.ndarray:
-    """Mark the bins that some float64 value in ``[lo, hi]`` falls in.
-
-    The bin position is non-decreasing in the value, so the first value that reaches bin
-    ``b`` is found by bisection over the ordered float64 values, and bin ``b`` is reachable
-    when that value falls in ``b`` itself and not beyond it. This is exact and takes about
-    64 vectorised steps for any range.
-
-    Parameters
-    ----------
-    lo, hi
-        The binning range, ``lo <= hi``.
-    n
-        Number of bins.
-
-    Returns
-    -------
-    numpy.ndarray
-        Boolean array of length ``n``, True for a bin that can hold a value.
-    """
-    first = _first_keys(lo, hi, n)
-    return float_bin_indices(_from_ordered_key(first), lo, hi, n) == np.arange(n)
 
 
 def float_bin_bound(lo: float, hi: float, n: int) -> float:
@@ -178,25 +150,6 @@ def _gallop(
 def _bins_of_keys(keys: np.ndarray, lo: float, hi: float, n: int) -> np.ndarray:
     """Return the bin of the float64 of each ordered key."""
     return float_bin_indices(_from_ordered_key(keys), lo, hi, n)
-
-
-def centres_map_back(lo: float, hi: float, n: int) -> np.ndarray:
-    """Mark the bins whose centre falls in that same bin.
-
-    Parameters
-    ----------
-    lo, hi
-        The binning range, ``lo <= hi``.
-    n
-        Number of bins.
-
-    Returns
-    -------
-    numpy.ndarray
-        Boolean array of length ``n``.
-    """
-    centres = float_bin_centres(lo, hi, n)
-    return float_bin_indices(centres, lo, hi, n) == np.arange(n)
 
 
 def _ordered_key(value: float) -> np.int64:

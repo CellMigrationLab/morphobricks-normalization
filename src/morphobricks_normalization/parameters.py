@@ -287,20 +287,7 @@ class Parameters:
                     "that every channel is normalized with its own parameters."
                 )
             return [0]
-        ids = check_channel_ids(channels, "apply")
-        count = (
-            1
-            if channel_axis is None
-            else values.shape[channel_axis_index(channel_axis, values.ndim)]
-        )
-        if len(ids) != count:
-            where = (
-                "without a channel axis" if channel_axis is None else f"along axis {channel_axis}"
-            )
-            raise ValueError(
-                f"The pixel array has {count} channel(s) {where}, but {len(ids)} channel ID(s) "
-                f"were given ({', '.join(ids)})."
-            )
+        ids = array_channel_ids(channels, values, channel_axis, "apply")
         missing = [channel for channel in ids if channel not in self.channels]
         if missing:
             raise ValueError(
@@ -479,6 +466,23 @@ def channel_axis_index(axis: int, ndim: int) -> int:
     if not -ndim <= axis < ndim:
         raise ValueError(f"channel_axis {axis} is outside the pixel array's {ndim} axes.")
     return axis % ndim
+
+
+def array_channel_ids(
+    channels: Iterable[str], pixels: np.ndarray, channel_axis: int | None, where: str
+) -> tuple[str, ...]:
+    """Return the checked channel IDs of ``pixels``, one per entry along ``channel_axis``."""
+    ids = check_channel_ids(channels, where)
+    count = (
+        1 if channel_axis is None else pixels.shape[channel_axis_index(channel_axis, pixels.ndim)]
+    )
+    if len(ids) != count:
+        along = "without a channel axis" if channel_axis is None else f"along axis {channel_axis}"
+        raise ValueError(
+            f"The pixel array has {count} channel(s) {along}, but {len(ids)} channel ID(s) were "
+            f"given ({', '.join(ids)})."
+        )
+    return ids
 
 
 def _text(value: Any) -> str:

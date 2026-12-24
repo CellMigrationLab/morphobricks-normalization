@@ -36,6 +36,12 @@ def checked_number(value: object, name: str, *, positive: bool = False) -> float
     return number
 
 
+def check_percentiles(low: float, high: float) -> None:
+    """Refuse a percentile pair (in percent) that is not ``0 <= low < high <= 100``."""
+    if not 0 <= low < high <= 100:
+        raise ValueError(f"Expected 0 <= low < high <= 100; got low={low}, high={high}.")
+
+
 def check_group(group: object) -> None:
     """Refuse an empty ``normalization_group`` (#129).
 

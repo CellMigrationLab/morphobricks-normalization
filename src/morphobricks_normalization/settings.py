@@ -41,7 +41,7 @@ from . import _brick_settings
 from .float_text import positive_zero
 from .issues import BIOLOGICAL_REPEAT_SCOPE, WARNING, Issue
 from .normalization import NORMAL_CONSISTENCY, percentile_name
-from .parameter_checks import checked_number
+from .parameter_checks import check_percentiles, checked_number
 from .ranges import DEFAULT_PERCENTILE
 from .scope_words import DEFAULT_SCOPE, SCOPES, canonical_scope
 
@@ -383,6 +383,5 @@ def _percentile_pair(value: Any) -> tuple[float, float]:
         low, high = (float(number) for number in value)
     except (TypeError, ValueError):
         raise ValueError(f"percentile must be two numbers, [low, high]; got {value!r}.") from None
-    if not 0 <= low < high <= 100:
-        raise ValueError(f"Expected 0 <= low < high <= 100; got low={low}, high={high}.")
+    check_percentiles(low, high)
     return low, high

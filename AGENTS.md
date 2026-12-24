@@ -34,8 +34,7 @@ src/morphobricks_normalization/
   radix_selection.py  exact order statistics by radix selection (RadixSelection, ordered keys)
                     and the range check's outside count by value (-0.0 equal to +0.0, #129)
   bin_centres.py    float_bin_centres: bin centres that do not overflow near the float64 limits
-  bin_reachability.py  float_bin_indices, reachable_float_bins, centres_map_back: which float
-                    bins a value can fall in and whether centres map back (#86);
+  bin_reachability.py  float_bin_indices, the histograms' binning as a function (#86);
                     float_bin_bound, the float bins' exact bound at subnormal limits (#129)
   integer_representatives.py  integer bin representatives (nearest float64 midpoint) and
                     their exact bound for 64-bit values float64 cannot hold (#28)

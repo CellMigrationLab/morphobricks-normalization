@@ -30,12 +30,6 @@ def common(settings):
     return settings.to_settings()["common"]
 
 
-# A flat mapping of the removed to_dict() (v0.8.0) still loads, with a DeprecationWarning.
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:A flat normalization settings mapping:DeprecationWarning"
-)
-
-
 def reloaded(data):
     return NormalizationSettings(**request_parameters(load_settings(data)))
 
@@ -122,8 +116,7 @@ def test_the_choice_of_planes_with_a_channel_is_recorded_and_refusal_is_the_defa
     )
     assert common(chosen)["partial_channels"] == "planes_with_channel"
     assert common(NormalizationSettings())["partial_channels"] == "refuse"  # the default
-    with pytest.warns(DeprecationWarning):  # a flat to_dict() mapping of v0.8.0 stays readable
-        assert reloaded({"partial_channels": "refuse"}).partial_channels == "refuse"
+    assert reloaded({"common": {"partial_channels": "refuse"}}).partial_channels == "refuse"
     rgb = NormalizationSettings(image_type="rgb", partial_channels="planes_with_channel")
     assert rgb.partial_channels == "refuse"  # RGB rows always hold R, G and B
     with pytest.raises(ValueError, match="partial_channels 'pool' does not exist"):
@@ -136,7 +129,7 @@ def test_unknown_and_removed_scopes_are_refused(scope):
         NormalizationSettings(scope=scope)
     assert str(error.value) == SCOPE_MESSAGE.format(scope)
     with pytest.raises(ValueError, match="does not exist"):
-        reloaded({"scope": scope})
+        reloaded({"common": {"scope": scope}})
 
 
 @pytest.mark.parametrize(
@@ -159,13 +152,11 @@ def test_invalid_values_are_refused(kwargs, message):
         NormalizationSettings(**kwargs)
 
 
-def test_a_flat_mapping_refuses_unknown_keys_and_ignores_the_version():
+def test_an_unknown_key_is_refused_and_an_empty_mapping_gives_the_defaults():
     with pytest.raises(ValueError, match="purpose"):
-        reloaded({"purpose": "segmentation"})
-    # A mapping to_dict wrote (v0.8.0) keeps its meaning: a missing scope is the old default, fov.
-    old_default = NormalizationSettings(scope="fov")
-    assert reloaded({"library_version": "0.0.1", "method": "percentile"}) == old_default
-    # An empty mapping is not a to_dict() mapping (every one held its method): the defaults.
+        load_settings({"purpose": "segmentation"})
+    with pytest.raises(ValueError, match="purpose"):
+        reloaded({"common": {"purpose": "segmentation"}})
     assert reloaded({}) == NormalizationSettings()
 
 
@@ -176,7 +167,7 @@ def test_rgb_allows_only_the_percentile_method(method):
     assert str(error.value) == RGB_MESSAGE
     assert isinstance(error.value, ValueError)
     with pytest.raises(MethodNotAllowedError, match="StarDist's percentile method only"):
-        reloaded({"image_type": "rgb", "method": method})
+        reloaded({"common": {"image_type": "rgb", "method": method}})
     # check_settings refuses the choice too, for settings that skipped the constructor.
     settings = NormalizationSettings(method=method)
     object.__setattr__(settings, "image_type", "rgb")

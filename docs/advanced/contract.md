@@ -479,7 +479,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so FOV-scope parameters are never read as biological-repeat, plane or patch ones. A row whose `normalization_scope` is the old word `image` is read as `fov` with a `DeprecationWarning` (§4.1). |
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
-| `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote stays readable by `load_settings` (§8.3). |
+| `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote is refused by `load_settings` (§8.3). |
 | `image_summaries`, `saturated_count`, `intensity_checks`, `compare_repeats` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
@@ -1527,10 +1527,9 @@ partial_channels = "refuse"
 
 A key that does not apply to the method or scope is written at its default (it is reset to its
 default by `NormalizationSettings`, so settings that normalize the same way compare equal).
-`load_settings` also reads the flat dictionary `to_dict()` wrote in v0.8.0 and earlier
-(`library_version` and the keys above, those that do not apply omitted), with a
-`DeprecationWarning`: `library_version` is dropped and a missing `scope` is `fov`, the default
-when it was written, so an old run configuration keeps its meaning. With `biological_repeat`, the
+`load_settings` refuses the flat dictionary `to_dict()` wrote in v0.8.0 and earlier (keys at
+the top level), saying to write the keys in a `[common]` section without `library_version` and
+to add `scope = "fov"` if it names no scope, the default when it was written. With `biological_repeat`, the
 calling brick also records which `experiment_design.csv` it used (name and SHA-256), and the
 statistics file's name, `schema_version` and SHA-256. Raw patches are normalized on load from
 the row's columns alone.

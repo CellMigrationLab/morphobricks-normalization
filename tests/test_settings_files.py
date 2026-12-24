@@ -160,39 +160,21 @@ def test_old_parameter_rows_with_the_image_scope_read_as_fov():
         Parameters.from_columns(columns, NormalizationSettings(method="zscore", scope="plane"))
 
 
-def test_a_flat_to_dict_mapping_stays_readable_with_its_old_meaning():
-    old = {
-        "library_version": "0.8.0",
-        "image_type": "fluorescence",
-        "method": "percentile",
-        "percentile": [2.0, 98.0],
-        "scope": "image",
-        "per_time_point": True,
-    }
-    with pytest.warns(DeprecationWarning) as notices:
-        settings = brick.load_settings(old)
-    messages = [str(notice.message) for notice in notices]
-    assert any("flat normalization settings mapping" in m for m in messages)
-    assert any(IMAGE_NOTICE in m for m in messages)
-    assert all(notice.filename == __file__ for notice in notices)  # points at the caller
-    assert settings["common"]["scope"] == "fov" and "library_version" not in settings["common"]
-    run = NormalizationSettings(**brick.request_parameters(settings))
-    assert run == NormalizationSettings(percentile=(2.0, 98.0), scope="fov", per_time_point=True)
-    # A missing scope was the old default, image, so the file keeps meaning fov.
-    with pytest.warns(DeprecationWarning):
-        assert brick.load_settings({"method": "zscore"})["common"]["scope"] == "fov"
-
-
-def test_to_dict_and_from_dict_are_removed_and_their_mapping_stays_readable():
-    # Removed in v0.10.0 (deprecated in v0.9.0); what to_dict() wrote still loads.
-    assert not hasattr(NormalizationSettings, "to_dict")
-    assert not hasattr(NormalizationSettings, "from_dict")
-    flat = {"method": "minmax", "scope": "fov", "per_time_point": False}
-    with pytest.warns(DeprecationWarning, match="flat normalization settings mapping"):
-        loaded = brick.load_settings(flat)
-    assert NormalizationSettings(**brick.request_parameters(loaded)) == NormalizationSettings(
-        method="minmax", scope="fov"
-    )
+@pytest.mark.parametrize(
+    "flat",
+    [
+        {"library_version": "0.8.0", "method": "percentile", "percentile": [2.0, 98.0]},
+        {"method": "zscore"},
+        {"scope": "image"},
+    ],
+)
+def test_the_flat_form_is_refused_saying_what_to_write(flat, tmp_path):
+    path = tmp_path / "flat.json"
+    path.write_text(json.dumps(flat), encoding="utf-8")
+    for given in (flat, path):
+        with pytest.raises(SettingsError) as error:
+            brick.load_settings(given)
+        assert "[common] section" in str(error.value) and 'scope = "fov"' in str(error.value)
 
 
 def test_the_plane_scope_groups_one_plane_and_ignores_per_time_point():

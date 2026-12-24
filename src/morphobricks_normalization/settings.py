@@ -262,9 +262,20 @@ def check_settings(settings: NormalizationSettings, *, statistics_file: bool) ->
 # ADR 0011: load, modify, save; the same five names in every brick's ``<package>.settings``.
 
 
+@functools.cache
+def declared_settings(package: str) -> dict[str, dict[str, _brick_settings.Entry]]:
+    """Return the settings a brick declares in its ``defaults.toml``, by section and key.
+
+    ``package`` is the import name of the brick. Read once, the same mapping at every call:
+    read it, never change it.
+    """
+    with resources.as_file(resources.files(package) / DEFAULTS_FILE) as path:
+        return _brick_settings.read_defaults(path)
+
+
 def default_settings() -> dict[str, Any]:
     """Return the settings at their defaults: ``{"settings_version": 1, "common": {...}}``."""
-    return _brick_settings.default_settings(_defaults())
+    return _brick_settings.default_settings(declared_settings(__package__))
 
 
 def load_settings(path_or_mapping: str | os.PathLike | Mapping | None = None) -> dict[str, Any]:
@@ -297,7 +308,7 @@ def load_settings(path_or_mapping: str | os.PathLike | Mapping | None = None) ->
     if _is_flat(data):
         _deprecated("A flat normalization settings mapping (to_dict(), v0.8.0)", "save_settings()")
         data = _from_flat(data)
-    return _checked(_brick_settings.load_settings(data, _defaults()))
+    return _checked(_brick_settings.load_settings(data, declared_settings(__package__)))
 
 
 def update_settings(settings: Mapping, changes: Mapping) -> dict[str, Any]:
@@ -306,7 +317,9 @@ def update_settings(settings: Mapping, changes: Mapping) -> dict[str, Any]:
     ``changes`` has the shape of a settings file, ``{"common": {"scope": "fov"}}``. The same
     refusals as :func:`load_settings`; ``settings`` itself is left unchanged.
     """
-    return _checked(_brick_settings.update_settings(settings, changes, _defaults()))
+    return _checked(
+        _brick_settings.update_settings(settings, changes, declared_settings(__package__))
+    )
 
 
 def save_settings(settings: Mapping, path: str | os.PathLike) -> Path:
@@ -316,7 +329,9 @@ def save_settings(settings: Mapping, path: str | os.PathLike) -> Path:
     with its default, and the old scope word ``image`` is written ``fov``: a file this
     function writes never holds ``image``.
     """
-    whole = _brick_settings.update_settings(default_settings(), settings, _defaults())
+    whole = _brick_settings.update_settings(
+        default_settings(), settings, declared_settings(__package__)
+    )
     return _brick_settings.save_settings(_checked(whole), path)
 
 
@@ -327,13 +342,6 @@ def request_parameters(settings: Mapping, section: str | None = None) -> dict[st
     same values whether normalization runs alone or through MorphoFeature (ADR 0011).
     """
     return _brick_settings.request_parameters(settings, section)
-
-
-@functools.cache
-def _defaults() -> dict[str, dict[str, _brick_settings.Entry]]:
-    """Return the declared settings of the package's ``defaults.toml`` (read once)."""
-    with resources.as_file(resources.files(__package__) / DEFAULTS_FILE) as path:
-        return _brick_settings.read_defaults(path)
 
 
 def _checked(settings: Mapping) -> dict[str, Any]:

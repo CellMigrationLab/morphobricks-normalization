@@ -80,7 +80,8 @@ src/morphobricks_normalization/
   settings.py       NormalizationSettings (to_settings; to_dict/from_dict removed in
                     v0.10.0), check_settings, MethodNotAllowedError, DEFAULT_PERCENTILE, and
                     the ADR 0011 functions default_settings, load_settings, update_settings,
-                    save_settings, request_parameters (N73)
+                    save_settings, request_parameters (N73); declared_settings, any brick's
+                    defaults.toml read once
   defaults.toml     package data: every setting with its default, unit and help (ADR 0011),
                     held equal to NormalizationSettings by tests/test_settings_files.py
   _brick_settings.py  the Spec's ADR 0011 settings module, vendored byte for byte with

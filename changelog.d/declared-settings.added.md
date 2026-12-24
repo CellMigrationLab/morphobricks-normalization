@@ -1,0 +1,1 @@
+- `morphobricks_normalization.settings.declared_settings(package)` returns the settings a brick declares in its `defaults.toml`, read once. Each brick can use it in place of its own copy of this reader (contract §2.2). No default, setting or result changes.

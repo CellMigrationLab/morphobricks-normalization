@@ -219,3 +219,17 @@ def test_the_new_default_needs_the_statistics_file_for_pixels():
     with pytest.raises(ValueError, match="biological-repeat scope needs"):
         fit(pixels, NormalizationSettings(), channels=["DNA"])
     assert fit(pixels, NormalizationSettings(scope="fov"), channels=["DNA"]).scope == "fov"
+
+
+def test_declared_settings_reads_the_defaults_file_of_the_named_package(tmp_path, monkeypatch):
+    package = tmp_path / "another_brick"
+    package.mkdir()
+    (package / "__init__.py").touch()
+    (package / "defaults.toml").write_text(
+        'settings_version = 1\n[common.size]\ndefault = 3\nunit = "px"\nhelp = "A size."\n',
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    assert brick.declared_settings("another_brick")["common"]["size"].default == 3
+    assert brick.declared_settings("another_brick") is brick.declared_settings("another_brick")
+    assert brick.declared_settings("morphobricks_normalization") == declared()

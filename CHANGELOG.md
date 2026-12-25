@@ -4,12 +4,13 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
-## Unreleased
+## v0.13.0a1 (2026-12-25)
 
-Re-vendored `_brick_settings.py` at Spec blob `8f4ea7e` (Spec #146). The plane-histogram table
-writer (`write_plane_histograms`) now writes through the shared `write_via_temp` instead of its own
-temporary-file code (issue #129 stays fixed: a new table gets the umask mode, 0644 with umask 022).
-No table content changes.
+Alpha of v0.13.0, for testing with the other bricks. It holds every change listed one by one in
+[`changelog.d/`](changelog.d/); v0.13.0 lists them here. The installation pages keep pointing to
+v0.12.1, the current release. No histogram, summary, scaling or normalized value changes, but a
+program that records this library's version with its results computes them once more with this
+alpha, and again with v0.13.0.
 
 ## v0.12.1 (2026-12-20)
 

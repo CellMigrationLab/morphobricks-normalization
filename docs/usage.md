@@ -14,7 +14,7 @@ directly when you fit or apply parameters in your own Python code.
 
 **What you need.**
 
-- Python 3.11 or newer, Git and an internet connection (the package is installed from GitHub,
+- Python 3.11 to 3.14, Git and an internet connection (the package is installed from GitHub,
   not from a package index).
 - For the scope `biological_repeat`, the statistics file `plane_histograms.parquet` of a
   preprocessing run. The scopes `fov`, `plane` and `patch` work from pixel arrays.

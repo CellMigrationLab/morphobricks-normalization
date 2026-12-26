@@ -80,9 +80,6 @@ class TableCheckState:
     images: dict[str, str] = field(default_factory=dict)
 
 
-_TableState = TableCheckState  # The old private name, kept for bricks pinned to v0.12.0 (GR1).
-
-
 def _refuse(path: object, reason: str, message: str, row: int | None = None) -> NoReturn:
     where = f"{path}, row {row + 1}" if row is not None else f"{path}"
     raise PlaneHistogramsError(f"{where}: {message} {_FIX}", reason)
@@ -230,9 +227,6 @@ def check_batch_records(
         _record(meta, present, scalars, lists, local, (path, start + local))
         for local, (meta, present) in enumerate(rows)
     ]
-
-
-_batch_records = check_batch_records  # The old private name, kept for v0.12.0's callers (GR1).
 
 
 def _check_plane(

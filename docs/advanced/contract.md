@@ -510,9 +510,8 @@ they have public, documented names now, in their module's `__all__` and the root
 | `table_rows._batch_records` | `table_rows.check_batch_records(batch, ids, path, start, state)` | `check_table`'s row checks and rebuilt records for one record batch, after `check_table` has checked the header. |
 
 Each gives what the private route gave, byte for byte (`tests/test_cross_brick_helpers.py`);
-the signatures of the three functions are pinned. The private names stay as aliases until the
-calling brick has moved, so a release pinned to v0.12.0 keeps working; their removal will be a
-**Breaking** change.
+the signatures of the three functions are pinned. The private names of the last three rows are
+gone: the calling brick has moved.
 
 **Shared names at the package root.** Four names the other bricks import from the submodules that
 define them are also in the root's `__all__`: the same objects, with their rules unchanged. The

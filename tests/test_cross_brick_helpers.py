@@ -6,12 +6,13 @@ few at a time. At normalization v0.12.0 it reached six private names for that:
 ``_NUMBERS`` and ``_ELEMENTS``), ``pooling._merge``, ``table_rows._TableState`` and
 ``table_rows._batch_records``. They are public now as ``content_digest.column_chunk_bytes``,
 ``pooling.merge_counts``, ``table_rows.TableCheckState`` and ``table_rows.check_batch_records``.
-The private names stay as aliases until preprocessing has moved, so a release of it pinned to
-v0.12.0 keeps working. Here: the public names are exported, and each gives what the private
-route gives, byte for byte, on the Spec's golden tables and on simulated pools.
+The old names of the last three are gone (no brick reads them). Here: the public names are
+exported, and each gives what the plain route gives, byte for byte, on the Spec's golden tables
+and on simulated pools.
 """
 
 import pickle
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -42,12 +43,10 @@ def test_the_public_names_are_in_their_module_and_the_package(module, name):
     assert getattr(module, name).__doc__
 
 
-def test_the_private_names_of_v0_12_0_still_work():
-    assert pooling._merge is pooling.merge_counts is count_merge.merge_counts
-    assert table_rows._TableState is table_rows.TableCheckState
-    assert table_rows._batch_records is table_rows.check_batch_records
-    for name in ("_number_bytes", "_string_bytes", "_list_bytes", "_NUMBERS", "_ELEMENTS"):
-        assert hasattr(content_digest, name)
+def test_the_old_private_names_are_gone():
+    assert pooling.merge_counts is count_merge.merge_counts
+    assert not hasattr(pooling, "_merge")
+    assert not hasattr(table_rows, "_TableState") and not hasattr(table_rows, "_batch_records")
 
 
 def _private_chunk_bytes(chunk, kind):
@@ -93,16 +92,16 @@ def test_column_chunk_bytes_covers_nulls_of_every_kind():
         content_digest.column_chunk_bytes(chunks["string"], "bool")
 
 
-def _parts(path, rows, state_type, check):
+def _parts(path, rows):
     """Check a table batch by batch as preprocessing does; the records, or the refusal."""
     try:
         file = pq.ParquetFile(path)
         first = next(file.iter_batches(batch_size=1), None)
         head = pa.Table.from_batches([first] if first else [], schema=file.schema_arrow)
         ids, _ = table_rows.check_table(head, path)
-        state, start, records = state_type(), 0, []
+        state, start, records = table_rows.TableCheckState(), 0, []
         for batch in file.iter_batches(batch_size=rows):
-            records.extend(check(batch, ids, path, start, state))
+            records.extend(table_rows.check_batch_records(batch, ids, path, start, state))
             start += batch.num_rows
     except PlaneHistogramsError as exc:
         return ("refused", exc.reason, str(exc))
@@ -112,18 +111,14 @@ def _parts(path, rows, state_type, check):
 
 
 @pytest.mark.parametrize("path", VALID + INVALID_PARQUET, ids=lambda p: p.stem)
-@pytest.mark.parametrize("rows", [1, 3])
-def test_check_batch_records_is_the_private_row_check(path, rows):
-    public = _parts(path, rows, table_rows.TableCheckState, table_rows.check_batch_records)
-    private = _parts(path, rows, table_rows._TableState, table_rows._batch_records)
-    assert public == private
+def test_the_size_of_the_parts_changes_no_record_and_no_refusal(path):
+    assert _parts(path, 1) == _parts(path, 3)
 
 
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.stem)
 def test_valid_tables_checked_in_parts_are_the_whole_tables_records(path):
     _, whole = table_rows.check_table(pq.read_table(path), path)
-    parts = _parts(path, 1, table_rows.TableCheckState, table_rows.check_batch_records)
-    assert parts == ("records", pickle.dumps(whole))
+    assert _parts(path, 1) == ("records", pickle.dumps(whole))
 
 
 def _pools(seed):
@@ -137,10 +132,12 @@ def _pools(seed):
 
 
 @pytest.mark.parametrize("seed", range(3))
-def test_merge_counts_is_the_private_merge(seed):
+def test_merge_counts_is_the_plain_sum_by_value(seed):
     for values, counts in _pools(seed):
-        public = pooling.merge_counts(values, counts)
-        private = pooling._merge(values, counts)
-        for got, expected in zip(public, private, strict=True):
-            assert got.dtype == expected.dtype
-            assert got.tobytes() == expected.tobytes()
+        plain = Counter()
+        for value, count in zip(np.concatenate(values), np.concatenate(counts), strict=True):
+            plain[float(value)] += int(count)
+        merged_values, merged_counts = pooling.merge_counts(values, counts)
+        assert merged_values.dtype == np.float64 and merged_counts.dtype == np.int64
+        assert merged_values.tolist() == sorted(plain)
+        assert merged_counts.tolist() == [plain[value] for value in sorted(plain)]

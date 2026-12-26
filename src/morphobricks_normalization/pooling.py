@@ -67,8 +67,6 @@ __all__ = [
     "pooled_statistics",
 ]
 
-_merge = merge_counts  # The old private name, kept for bricks pinned to v0.12.0 (roadmap GR1).
-
 
 class NoValidPixelsError(ValueError):
     """Raised when a group contains no finite pixels at all."""

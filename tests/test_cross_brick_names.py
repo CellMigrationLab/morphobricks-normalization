@@ -16,7 +16,6 @@ CROSS_BRICK = {
     "rgb": ("RGB_CHANNELS", "check_rgb"),
     "dtypes": ("is_integer",),
     "ranges": ("DEFAULT_PERCENTILE",),
-    "scope_words": ("canonical_scope",),
     "channels": ("CHANNEL_ID_PATTERN",),
 }
 

@@ -29,12 +29,11 @@ equalisation or histogram matching against a reference time point (contract §3.
 | Scope | Parameters from |
 |---|---|
 | `biological_repeat` (default) | One biological repeat across all conditions, technical repeats merged |
-| `fov` | One field of view: all Z and T planes of one image (called `image` before v0.9.0) |
+| `fov` | One field of view: all Z and T planes of one image |
 | `plane` | One Z and one T of one image |
 | `patch` | The patch's own pixels |
 
-These are the scope words every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011). The old
-word `image` is still read, as `fov`, with a `DeprecationWarning`, and is never written.
+These are the scope words every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011).
 
 ## What can you use it for?
 

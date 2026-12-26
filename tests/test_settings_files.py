@@ -2,8 +2,6 @@
 
 import dataclasses
 import json
-import tomllib
-import warnings
 from importlib import resources
 
 import numpy as np
@@ -15,8 +13,6 @@ from morphobricks_normalization._brick_settings import SettingsError, read_defau
 from morphobricks_normalization.normalization import NORMAL_CONSISTENCY
 from morphobricks_normalization.scope_words import DEFAULT_SCOPE, SCOPES
 from simulation import cached_design
-
-IMAGE_NOTICE = "scope 'image' is now called 'fov'"
 
 
 def declared():
@@ -126,38 +122,18 @@ def test_settings_errors_are_value_errors():
     assert issubclass(SettingsError, ValueError)
 
 
-def test_the_old_scope_word_is_read_as_fov_and_never_written(tmp_path):
+def test_the_old_scope_word_image_is_refused(tmp_path):
     path = tmp_path / "old.toml"
     path.write_text('[common]\nscope = "image"\n', encoding="utf-8")
-    with pytest.warns(DeprecationWarning, match=IMAGE_NOTICE):
-        settings = brick.load_settings(path)
-    assert settings["common"]["scope"] == "fov"
-    with pytest.warns(DeprecationWarning, match=IMAGE_NOTICE):
-        changed = brick.update_settings(settings, {"common": {"scope": "image"}})
-    assert changed["common"]["scope"] == "fov"
-    raw = brick.default_settings()
-    raw["common"]["scope"] = "image"
-    with pytest.warns(DeprecationWarning, match=IMAGE_NOTICE):
-        written = brick.save_settings(raw, tmp_path / "new.toml")
-    assert tomllib.loads(written.read_text(encoding="utf-8"))["common"]["scope"] == "fov"
-    assert raw["common"]["scope"] == "image"  # the caller's mapping is left unchanged
-    with pytest.warns(DeprecationWarning, match=IMAGE_NOTICE):
-        assert NormalizationSettings(scope="image") == NormalizationSettings(scope="fov")
-
-
-def test_old_parameter_rows_with_the_image_scope_read_as_fov():
+    refused = "Scope 'image' does not exist"
+    for make in (lambda: brick.load_settings(path), lambda: NormalizationSettings(scope="image")):
+        with pytest.raises(ValueError, match=refused):
+            make()
     settings = NormalizationSettings(method="zscore", scope="fov")
-    with pytest.warns(DeprecationWarning, match=IMAGE_NOTICE):
-        old = Parameters("z-score", "image", "a.tif", True, (1.0,), (2.0,), ("DNA",))
-    columns = old.to_columns()
-    assert old.scope == "fov" and columns["normalization_scope"] == "fov"
+    columns = Parameters("z-score", "fov", "a.tif", True, (1.0,), (2.0,), ("DNA",)).to_columns()
     columns["normalization_scope"] = "image"  # as written by v0.8.0 and earlier
-    with pytest.warns(DeprecationWarning, match=IMAGE_NOTICE):
-        back = Parameters.from_columns(columns, settings)
-    assert back == old and back.scope == "fov"
-    with warnings.catch_warnings(), pytest.raises(ValueError, match="settings use scope 'plane'"):
-        warnings.simplefilter("ignore", DeprecationWarning)
-        Parameters.from_columns(columns, NormalizationSettings(method="zscore", scope="plane"))
+    with pytest.raises(ValueError, match="normalization_scope is 'image', which is not a scope"):
+        Parameters.from_columns(columns, settings)
 
 
 @pytest.mark.parametrize(

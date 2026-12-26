@@ -14,8 +14,6 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 
-from .scope_words import canonical_scope
-
 
 def checked_number(value: object, name: str, *, positive: bool = False) -> float:
     """Return a setting's value as a finite float (above 0 when ``positive``), else refuse it.
@@ -97,8 +95,7 @@ def check_scope(scope: str, expected: str, scopes: Iterable[str]) -> str:
     Parameters
     ----------
     scope
-        The row's ``normalization_scope``; the old word ``image`` is read as ``fov``, with a
-        :class:`DeprecationWarning`.
+        The row's ``normalization_scope``.
     expected
         The scope of the settings the row is read with.
     scopes
@@ -107,7 +104,7 @@ def check_scope(scope: str, expected: str, scopes: Iterable[str]) -> str:
     Returns
     -------
     str
-        ``scope``, as its current word.
+        ``scope``, unchanged.
 
     Raises
     ------
@@ -115,7 +112,6 @@ def check_scope(scope: str, expected: str, scopes: Iterable[str]) -> str:
         For a scope that does not exist, or that differs from ``expected``.
     """
     scopes = tuple(scopes)
-    scope = canonical_scope(scope, "Column normalization_scope of the parameters", stacklevel=4)
     if scope not in scopes:
         raise ValueError(
             f"Column normalization_scope is {scope!r}, which is not a scope; the scopes are "

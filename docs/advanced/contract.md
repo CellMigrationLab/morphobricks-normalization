@@ -476,7 +476,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | `apply` | Returns a new float32 array; the input is never modified. `channel_axis` gives the channel axis of `pixels` and `channels` the ID of each entry along it (each entry gets its own ID's parameters; for `rgb` it defaults to `R`, `G`, `B`); both may be left out for one channel. No clipping by default (N19): `clip=(low, high)` (two finite numbers, `low < high`, refused otherwise with `NormalizationParameters.apply`'s messages) limits the float32 result to `[float32(low), float32(high)]` after normalizing (issue #119, CellPatcher's rule), which equals clipping in float64 before the cast; NaN stays NaN. Non-finite pixels stay non-finite. Computed in float64 for fluorescence (§3.2) and with CSBDeep's float32 arithmetic for `rgb` (§3.3). |
 | `unapply` | The inverse of `apply`'s arithmetic (issue #119): `values * scale + offset` per channel, computed in float64 and returned as a new float32 array, with `channel_axis` and `channels` as for `apply` (RGB parameters share one offset and scale). Equal bit for bit to CellPatcher's `PatchNormalization.unapply` (`export_values="raw"`); `unapply(apply(x))` equals `x` within the two float32 roundings. Clipped values are not restored. |
 | `select` | The parameters of some of the image's channels by ID, e.g. of a single-channel patch; `channels` keeps their IDs (N46). For `rgb` only all of `R`, `G` and `B` can be selected (§5: the three channels stay together); a subset is refused. |
-| `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so FOV-scope parameters are never read as biological-repeat, plane or patch ones. A row whose `normalization_scope` is the old word `image` is read as `fov` with a `DeprecationWarning` (§4.1). |
+| `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so FOV-scope parameters are never read as biological-repeat, plane or patch ones. |
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
 | `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote is refused by `load_settings` (§8.3). |
@@ -522,7 +522,6 @@ submodule routes stay.
 | `CHANNEL_ID_PATTERN` | `channels` | The compiled Token rule of a channel ID (experiment-v1 §3.2). Match it whole, with `fullmatch`. It is the spelling only: `check_channel_id` also refuses the missing-value words and the reserved list. |
 | `DEFAULT_PERCENTILE` | `ranges` (also `settings`) | The default `(low, high)` percentiles, `(1.0, 99.8)` (§8.3). |
 | `RGB_CHANNELS` | `rgb` | The channel IDs of an RGB imaging unit in source order, `("R", "G", "B")` (experiment-v1 §4.4b). |
-| `canonical_scope(scope, where, *, stacklevel=3)` | `scope_words` | The scope word `scope` is read as: `"fov"` for the old `"image"`, with a `DeprecationWarning` that starts with `where`; any other value unchanged, not checked (§4.1). |
 
 `tests/test_cross_brick_names.py` holds each root name and its submodule's to one object.
 
@@ -1049,9 +1048,8 @@ method, and no file format or column changes.
 
 The scope words are those every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011, owner
 decision of 29 November 2026; plan N73): `biological_repeat | fov | plane | patch`, default
-`biological_repeat`. `fov` was called `image` before v0.9.0, when `image` was the default. The
-word `image` is read as `fov` forever, wherever a scope is read (`NormalizationSettings`,
-`load_settings`, `Parameters`, `from_columns`), with a `DeprecationWarning`, and is never written.
+`biological_repeat`. `fov` was called `image` before v0.9.0; the word `image` is refused
+(owner, 26 December 2026).
 At the `plane` scope `per_time_point` is reset to `false`: a plane is one time point already.
 
 - There is no experiment, condition or technical-repeat scope (N29). `PlaneRecord.group_key`
@@ -1463,7 +1461,7 @@ written (N23); the settings are written once in the calling brick's run configur
 | Column | Type | Meaning |
 |---|---|---|
 | `normalization_method` | text | Written name (§3.1) |
-| `normalization_scope` | text | `biological_repeat`, `fov`, `plane` or `patch`; the old word `image` is read as `fov`, never written (§4.1) |
+| `normalization_scope` | text | `biological_repeat`, `fov`, `plane` or `patch`; the old word `image` is refused (§4.1) |
 | `normalization_group` | text | §4.1 group text; blank for no group. The empty text is refused by `Parameters` and `fit` (#129): it would be written blank and read back as no group |
 | `normalization_exact` | `true`/`false` | `true` exactly when every pooled histogram has `max_representative_error == 0` (§1.2.4), at every scope |
 | `normalization_parameters_version` | integer | `2`: the version of these columns. Version 1, the `Normalization_Offset_C<i>` columns of normalization 0.4 and earlier, had no such column; `from_columns` refuses a row without it or of another version and asks to fit again (no conversion, ADR 0002 AR10). Read as text or as the number a table reader gives (`2`, `2.0`). |
@@ -1519,7 +1517,7 @@ partial_channels = "refuse"
 | `method` | `percentile` |
 | `percentile` | `[1.0, 99.8]` |
 | `consistency` | 1.482602218505602 (`robust_zscore` only) |
-| `scope` | `biological_repeat` (`image` before v0.9.0; the word `image` is read as `fov`) |
+| `scope` | `biological_repeat` (`fov` was called `image` before v0.9.0; that word is refused) |
 | `pooling` | `pixels` (`biological_repeat` only) |
 | `per_time_point` | `false` (reset at the `plane` scope) |
 | `partial_channels` | `refuse`: a fit of a group in which only some planes have a channel is refused (`ChannelScopeIncompleteError`, the Spec's `A_SCOPE_INCOMPLETE`). `planes_with_channel`: the user selects, for each such channel, the planes that have it; written only when chosen, so the choice is recorded with the run. Fluorescence only (reset for `rgb`). |
@@ -1553,7 +1551,7 @@ against CellPatcher `67909b2`, MorphoEmbed `21e456f` and MorphoFeature `3b5853a`
 
 | Question | CellPatcher | MorphoEmbed | MorphoFeature | Resolved here |
 |---|---|---|---|---|
-| Default scope | `image` at `eed15cd` (issue #118), `biological_repeat` at `67909b2` | `biological_repeat` | `biological_repeat` | `biological_repeat` (`defaults.toml`); `image` read as `fov` with a `DeprecationWarning` (MorphoEmbed and MorphoFeature refused it) |
+| Default scope | `image` at `eed15cd` (issue #118), `biological_repeat` at `67909b2` | `biological_repeat` | `biological_repeat` | `biological_repeat` (`defaults.toml`); `image` refused |
 | Default clip | none | `[0, 1]` for `percentile` and `minmax`, none for the z-scores | the same as MorphoEmbed | none for every method (N19): a clip is the user's recorded choice; a brick that wants `[0, 1]` requests it |
 | A z-score clip with `low >= 0` | accepted | refused | accepted | accepted (two finite numbers, `low < high`) |
 | Default percentiles | `DEFAULT_PERCENTILE` | its own copy `(1.0, 99.8)` | its own `DEFAULT_LOW`, `DEFAULT_HIGH` or the provider's declared values | `(1.0, 99.8)`, `ranges.DEFAULT_PERCENTILE` (a provider's own declared default is the provider's request value) |

@@ -237,7 +237,7 @@ def fit_text(records: list[PlaneRecord]) -> Iterator[str]:
         One line per fit.
     """
     for method in METHODS:
-        for scope, pooling in (("image", "pixels"), ("biological_repeat", "conditions")):
+        for scope, pooling in (("fov", "pixels"), ("biological_repeat", "conditions")):
             settings = NormalizationSettings(method=method, scope=scope, pooling=pooling)
             try:
                 parameters = fit(records, settings, group="g")

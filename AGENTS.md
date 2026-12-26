@@ -86,7 +86,7 @@ src/morphobricks_normalization/
                     _brick_settings.PIN (tests/test_brick_settings_pin.py); never edit it:
                     re-vendor with the Spec's tools/vendor_settings.py. Excluded from Ruff
   scope_words.py    the shared scope words biological_repeat | fov | plane | patch, default
-                    biological_repeat; canonical_scope reads the old `image` as `fov` (N73)
+                    biological_repeat (N73)
   scopes.py         group_key, group_name, scope_groups: groups at each scope, repeat groups
   rgb.py            StarDist's percentile normalization: rgb_percentile, apply_rgb
                     (CSBDeep's float32 arithmetic), check_rgb

@@ -75,11 +75,6 @@ def resolve_normalization_request(request: Mapping[str, Any] | None) -> Normaliz
         :class:`~morphobricks_normalization.settings.NormalizationSettings` for a value it
         refuses (an unknown method or scope, percentiles outside ``0 <= low < high <= 100``,
         a method RGB images do not allow, ...).
-
-    Warns
-    -----
-    DeprecationWarning
-        For the old scope word ``image``, read as ``fov``.
     """
     given = {} if request is None else request
     if not isinstance(given, Mapping):

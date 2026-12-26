@@ -15,8 +15,7 @@ MorphoBricks brick exposes under the same names (ADR 0011), built on the vendore
     run = NormalizationSettings(**request_parameters(settings))
 
 Every value is checked by :class:`NormalizationSettings` when settings are loaded, updated
-or saved. The old scope word ``image`` is read as ``fov`` with a :class:`DeprecationWarning`
-and never written. The flat mapping of v0.8.0 and earlier (keys at the top level) is refused.
+or saved. The flat mapping of v0.8.0 and earlier (keys at the top level) is refused.
 
 Options that have no effect for the chosen method or scope (for example the
 percentiles of a z-score, or the pooling weight of the FOV scope) are reset to
@@ -40,7 +39,7 @@ from .issues import BIOLOGICAL_REPEAT_SCOPE, WARNING, Issue
 from .normalization import NORMAL_CONSISTENCY, percentile_name
 from .parameter_checks import check_percentiles, checked_number
 from .ranges import DEFAULT_PERCENTILE
-from .scope_words import DEFAULT_SCOPE, SCOPES, canonical_scope
+from .scope_words import DEFAULT_SCOPE, SCOPES
 
 IMAGE_TYPES = ("fluorescence", "rgb")
 FLUORESCENCE_METHODS = ("minmax", "percentile", "zscore", "robust_zscore")
@@ -87,8 +86,7 @@ class NormalizationSettings:
     scope
         ``"biological_repeat"`` (default: one repeat group across all conditions),
         ``"fov"`` (one field of view: all Z and T planes of one image), ``"plane"`` (one Z
-        and T of one image) or ``"patch"`` (contract §4.1). The old word ``"image"`` is read
-        as ``"fov"`` with a :class:`DeprecationWarning`.
+        and T of one image) or ``"patch"`` (contract §4.1).
     pooling
         At the biological-repeat scope, how much each condition weighs: ``"pixels"``
         (default, each pixel once) or ``"conditions"`` (each condition equally).
@@ -136,8 +134,6 @@ class NormalizationSettings:
             )
         if self.image_type == "rgb" and self.method not in RGB_METHODS:
             raise MethodNotAllowedError(_RGB_METHOD_MESSAGE)
-        # The old word "image" is read as "fov", never kept (ADR 0011).
-        object.__setattr__(self, "scope", canonical_scope(self.scope, "The settings", stacklevel=4))
         if self.scope not in SCOPES:
             raise ValueError(
                 f"Scope '{self.scope}' does not exist. Choose 'biological_repeat' (one "
@@ -325,13 +321,8 @@ def _defaults() -> dict[str, dict[str, _brick_settings.Entry]]:
 
 
 def _checked(settings: Mapping) -> dict[str, Any]:
-    """Return ``settings`` with the scope word canonical, if NormalizationSettings accepts it."""
+    """Return a copy of ``settings``, if NormalizationSettings accepts it."""
     out = copy.deepcopy(dict(settings))
-    common = out.get(_brick_settings.COMMON)
-    if isinstance(common, Mapping) and "scope" in common:
-        common = dict(common)
-        common["scope"] = canonical_scope(common["scope"], "The settings", stacklevel=4)
-        out[_brick_settings.COMMON] = common
     NormalizationSettings(**request_parameters(out))
     return out
 

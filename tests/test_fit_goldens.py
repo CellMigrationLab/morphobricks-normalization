@@ -22,7 +22,6 @@ few units in the last place; every other method is compared exactly.
 
 import functools
 import json
-import warnings
 from pathlib import Path
 
 import numpy as np
@@ -98,12 +97,13 @@ def folder(tmp_path_factory):
 def stored_settings(data):
     """The settings of a golden entry, stored by to_dict() of v0.8.0 (scope "image" among them).
 
-    The file is left as written: its keys go into [common] and fit the same numbers.
+    The file is left as written: its keys go into [common], its scope "image" under today's
+    name "fov", and fit the same numbers.
     """
     common = {key: value for key, value in data.items() if key != "library_version"}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        return NormalizationSettings(**request_parameters(load_settings({"common": common})))
+    if common["scope"] == "image":
+        common["scope"] = "fov"
+    return NormalizationSettings(**request_parameters(load_settings({"common": common})))
 
 
 @pytest.mark.parametrize("name", DATASETS)

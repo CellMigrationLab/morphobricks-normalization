@@ -66,7 +66,6 @@ from .records import (
 from .regions import EMPTY_REGION, RegionMaskError, check_region
 from .repeat_comparison import RepeatComparison, compare_repeats
 from .rgb import RGB_CHANNELS, apply_rgb, check_rgb, rgb_percentile
-from .scope_words import canonical_scope
 from .scopes import group_key, group_name, scope_groups
 from .settings import MethodNotAllowedError, NormalizationSettings, check_settings
 from .summaries import (
@@ -134,7 +133,6 @@ __all__ = [
     "__version__",
     "apply_rgb",
     "brightness_trend",
-    "canonical_scope",
     "check_batch_records",
     "check_channel_id",
     "check_channel_ids",

@@ -159,7 +159,6 @@ SURFACE: dict[str, dict[str | None, tuple[str, ...]]] = {
         None: (CP,),
         "DEFAULT_SCOPE": (CP,),
         "SCOPES": (CP,),
-        "canonical_scope": (CP,),
     },
     f"{PACKAGE}.scopes": {"group_name": (MF, PP)},
     f"{PACKAGE}.settings": {

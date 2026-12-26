@@ -139,10 +139,9 @@ def test_a_request_that_is_not_a_mapping_of_settings_is_refused(request_, match)
         resolve_normalization_request(request_)
 
 
-def test_the_old_scope_word_is_read_as_fov_with_a_warning():
-    with pytest.warns(DeprecationWarning, match="now called 'fov'"):
-        resolved = resolve_normalization_request({"scope": "image"})
-    assert resolved.settings.scope == "fov"
+def test_the_old_scope_word_is_refused():
+    with pytest.raises(ValueError, match="Scope 'image' does not exist"):
+        resolve_normalization_request({"scope": "image"})
 
 
 def test_the_request_keys_are_the_settings_percentiles_and_clip():

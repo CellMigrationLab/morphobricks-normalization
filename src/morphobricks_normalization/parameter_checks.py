@@ -15,7 +15,6 @@ import math
 from collections.abc import Iterable
 
 
-
 def checked_number(value: object, name: str, *, positive: bool = False) -> float:
     """Return a setting's value as a finite float (above 0 when ``positive``), else refuse it.
 

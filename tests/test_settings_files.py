@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-import tomllib
 from importlib import resources
 
 import numpy as np
@@ -135,7 +134,6 @@ def test_the_old_scope_word_image_is_refused(tmp_path):
     columns["normalization_scope"] = "image"  # as written by v0.8.0 and earlier
     with pytest.raises(ValueError, match="normalization_scope is 'image', which is not a scope"):
         Parameters.from_columns(columns, settings)
-
 
 
 @pytest.mark.parametrize(

@@ -97,7 +97,7 @@ The names that change:
 ### 1.2 Pixel types, histograms, group statistics, linear parameters
 
 These rules were defined in the
-[preprocessing contract](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/contract.md)
+[preprocessing contract](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/contract.md)
 (§3, §4, §6 and §7) until the preprocessing follow-up P1 moved them here unchanged. The
 moved code (§1.1) implements them.
 
@@ -420,10 +420,10 @@ dependency, imported only when a table is read or written (PQ8).
 
 | Module | Schema version 6 |
 |---|---|
-| `table_format.py` (new) | `SCHEMA_VERSION = 6` (an int); `OUTPUT_FILENAME = "plane_histograms.parquet"`; `METADATA_COLUMNS`, `CHANNELS_COLUMN`, `CHANNEL_FEATURES` (13, ending with `Histogram_Bins`, `Histogram_Counts`), `column_types(ids)`, `table_header(ids)`, `header_channels(header)`, `channel_column`, `channel_columns(id)`; `WRITER_PROFILE` (PQ5); `PlaneHistogramsError` (a `ValueError` with `reason`) and `CsvFormatError`, the same class under its old name. |
+| `table_format.py` (new) | `SCHEMA_VERSION = 6` (an int); `OUTPUT_FILENAME = "plane_histograms.parquet"`; `METADATA_COLUMNS`, `CHANNELS_COLUMN`, `CHANNEL_FEATURES` (13, ending with `Histogram_Bins`, `Histogram_Counts`), `column_types(ids)`, `table_header(ids)`, `header_channels(header)`, `channel_column`, `channel_columns(id)`; `WRITER_PROFILE` (PQ5); `PlaneHistogramsError` (a `ValueError` with `reason`). |
 | `parquet_io.py` (new) | `write_plane_histograms(records, path, *, channel_ids, failures=())` (unchanged signature); `read_plane_histogram_table(path)` and `read_plane_histograms(path)` (unchanged results); `content_sha256(path)` and `read_with_content_sha256(path)` (PQ6). |
 | `table_rows.py`, `content_digest.py` (new) | The reader's checks and the rebuilt records (PQ4); the canonical serialisation and its SHA-256 (PQ6). Pure: they never import `pyarrow`. Their per-batch and per-chunk steps are public for reading in parts (§2.3). |
-| `csv_io.py` | Kept only so `from morphobricks_normalization.csv_io import ...` keeps working in the calling bricks: it re-exports the names above. It has no reader or writer of its own and goes once the calling bricks have moved. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of `table_header` and `channel_columns` are gone (there are no per-bin columns). |
+| `csv_io.py` | Removed: import from the package or from `parquet_io`. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of `table_header` and `channel_columns` are gone (there are no per-bin columns). |
 
 ---
 
@@ -1588,7 +1588,7 @@ Raised as exceptions before any pixel is normalized; the calling brick blocks th
 | Group without finite pixels | `NoValidPixelsError` | Existing message |
 | Zero or non-finite scale (fluorescence only; `rgb` adds `1e-20`, §3.3) | `ValueError` | Existing message |
 | Percentiles outside `0 ≤ low < high ≤ 100`; unknown `pooling` or `image_type` | `ValueError` | Existing message for percentiles; the allowed values otherwise |
-| Statistics file that breaks a rule of §6.2 (not Parquet, other columns or types, an unknown schema version, a null where a value is required or a value where null is, lists out of order or not summing, a limit not in the text rule) | `PlaneHistogramsError` (a `ValueError`; `reason` names the rule; `CsvFormatError` is the same class under its old name) | Names the file, the row (counted from 1), the column or channel and the rule, and asks to run the preprocessing brick again |
+| Statistics file that breaks a rule of §6.2 (not Parquet, other columns or types, an unknown schema version, a null where a value is required or a value where null is, lists out of order or not summing, a limit not in the text rule) | `PlaneHistogramsError` (a `ValueError`; `reason` names the rule) | Names the file, the row (counted from 1), the column or channel and the rule, and asks to run the preprocessing brick again |
 | Statistics file row whose `plane_id`, `image_file` or `bit_depth` differs from what its `source_relative_path`, `z`, `t` and `dtype` give | `PlaneHistogramsError` (`plane_id`, `dtype`) | Names the file, row, column, stored value and implied value, and asks to run the preprocessing brick again |
 | Statistics file with the columns but no rows | `PlaneHistogramsError` (`no_rows`) | Names the file and asks to run the preprocessing brick again |
 | Two rows with the same `plane_id`: in the statistics file, or given to `write_plane_histograms`, `scope_groups`, `fit` or `image_summaries` | `PlaneHistogramsError` (file, `duplicate_plane`), `ValueError` | Names the plane and both lines (file) or every repeated plane, and asks to remove the repeats or run the preprocessing brick again |

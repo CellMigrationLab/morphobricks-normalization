@@ -10,11 +10,9 @@ import pytest
 from morphobricks_normalization import (
     ChannelMeasurementError,
     ChannelMeasurementFailure,
-    CsvFormatError,
     PlaneHistogramsError,
     PlaneRecord,
     compute_plane_histogram,
-    csv_io,
     make_plane_id,
     parquet_io,
     parse_plane_id,
@@ -485,14 +483,6 @@ def test_header_channels_follow_the_id_token_rule():
     assert header_channels(unsorted) is None
     missing = [name for name in table_header(["A"]) if name != "Histogram_BinningMin_A"]
     assert header_channels(missing) is None
-
-
-def test_the_old_module_and_error_name_stay_importable():
-    # Consumers import morphobricks_normalization.csv_io and catch CsvFormatError until they
-    # move; both name the version 6 reader and its error.
-    assert CsvFormatError is PlaneHistogramsError is csv_io.CsvFormatError
-    assert csv_io.read_plane_histograms is read_plane_histograms
-    assert csv_io.OUTPUT_FILENAME == "plane_histograms.parquet" and csv_io.SCHEMA_VERSION == 6
 
 
 def test_writing_is_byte_deterministic_and_shards_share_one_header(tmp_path):

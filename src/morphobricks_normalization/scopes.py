@@ -5,7 +5,7 @@
     repeats. Key ``(repeat group label,)``.
 ``fov``
     One field of view: all Z and T planes of one image. Key ``(source_relative_path,)``.
-    Called ``image`` before v0.9.0 (that word is read as ``fov``).
+    Called ``image`` before v0.9.0 (that word is refused: write ``fov``).
 ``plane``
     One plane: one Z and one T of one image, a single row. Key ``(plane_id,)``, so the
     group is named ``<source_relative_path>::z=<z>,t=<t>``; ``per_time_point`` does not

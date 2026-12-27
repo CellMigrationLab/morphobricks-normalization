@@ -21,7 +21,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from morphobricks_normalization import (
-    CsvFormatError,
     PlaneHistogramsError,
     PlaneRecord,
     compute_plane_histogram,
@@ -128,7 +127,7 @@ def test_invalid_tables_are_refused_with_no_digest_for_the_catalogue_rule(path):
 
 def test_a_version_5_table_is_refused_naming_version_6_and_the_fix():
     path = GOLDEN / "invalid" / "pi01_schema_version_5.csv"
-    with pytest.raises(CsvFormatError) as error:  # the old name is the same class
+    with pytest.raises(PlaneHistogramsError) as error:
         read_plane_histogram_table(path)
     assert error.value.reason == "schema_version_refused"
     assert str(error.value) == (

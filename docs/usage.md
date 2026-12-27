@@ -40,7 +40,10 @@ install are on the [advanced installation page](advanced/installation.md).
 
 The statistics file is written by morphobricks-preprocessing: run it on your experiment, and
 give this library the `plane_histograms.parquet` of its output folder. How to prepare and run
-preprocessing is in the [preprocessing user guide](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/user_guide.md).
+preprocessing is on its pages [Organise your data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/organise-your-data.md)
+and [Register your dataset](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/usage.md).
+No images yet? [Example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/example-data.md)
+gives 12 small public images and the code that makes a preprocessing run of them.
 The file must be schema version 6; a table of an older version (`plane_histograms.csv`, or a
 Parquet table of versions 1 to 5) is refused, not converted: run preprocessing again.
 
@@ -57,11 +60,22 @@ parameters per repeat group: the biological repeats of the different conditions 
 prepared and imaged together, as you confirmed them in the preprocessing brick. Give that
 pairing as `repeat_groups`, which maps each `(condition, biological_repeat)` folder pair of the
 statistics file to its repeat group ([contract, section 4.2](advanced/contract.md#42-repeat-groups)).
-From a preprocessing run, `RunInputs.open(output_folder).repeat_groups().groups` of
-morphobricks-preprocessing returns exactly this mapping; this library never reads the
-experiment design itself. With `repeat_groups=None` the repeats are paired by folder name
-instead: rows of different conditions with the same `biological_repeat` folder name are one
-group. Use `None` only when matching folder names are the same biological repeat. Otherwise it
+This library never reads the experiment design itself. With a preprocessing run, take the mapping
+and the statistics file from its output folder (here the one of the example data):
+
+```python
+from morphobricks_preprocessing import RunInputs
+
+run = "example/my_experiment_MorphoBricks_Preprocessing"
+repeat_groups = RunInputs.open(run).repeat_groups().groups
+statistics_file = f"{run}/plane_histograms.parquet"
+```
+
+Below, both are written out for an experiment with two conditions: replace them with the lines
+above, and the group `A` and the channel `DNA` with your own (`repeat_01` and `DNA` in the example
+data). With `repeat_groups=None` the repeats are paired by folder name instead: rows of different
+conditions with the same `biological_repeat` folder name are one group. Use `None` only when
+matching folder names are the same biological repeat. Otherwise it
 splits repeats that belong together (`ctrl/rep1` and `treated/experiment_23` below) and joins
 repeats that do not (a `rep1` of each condition prepared on different days), and the parameters
 are fitted on the wrong pixels.
@@ -80,9 +94,10 @@ repeat_groups = {
     ("ctrl", "rep2"): "B",
     ("treated", "experiment_24"): "B",
 }
+statistics_file = "plane_histograms.parquet"
 settings = NormalizationSettings(pooling="pixels")  # scope biological_repeat, the default
 warnings = check_settings(settings, statistics_file=True)
-records = read_plane_histograms("plane_histograms.parquet")
+records = read_plane_histograms(statistics_file)
 groups, group_warnings = scope_groups(records, settings, repeat_groups=repeat_groups)
 parameters = {}
 for key, rows in groups.items():
@@ -112,8 +127,8 @@ No user-facing notebook is available.
 ## Change the settings
 
 The settings, their defaults, units and help are declared once, in the package's
-`defaults.toml` (MorphoBricks-Spec ADR 0011). Load them, modify them, then run, with the same
-functions every MorphoBricks brick exposes:
+`defaults.toml`. Load them, modify them, then run, with the same functions every MorphoBricks
+brick exposes:
 
 ```python
 from morphobricks_normalization import NormalizationSettings
@@ -141,8 +156,8 @@ scope = "fov"
 
 `NormalizationSettings.to_settings()` gives the mapping of existing settings for
 `save_settings`. `to_dict()` and `from_dict()` were removed in v0.10.0 (deprecated in v0.9.0);
-what `to_dict()` wrote stays readable by `load_settings`. Through MorphoFeature the same file
-gives the same parameters, through the same `request_parameters`.
+`load_settings` refuses what `to_dict()` wrote and says what to write instead. Through
+MorphoFeature the same file gives the same parameters, through the same `request_parameters`.
 
 ## Check that it worked
 

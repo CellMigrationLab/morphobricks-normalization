@@ -262,7 +262,7 @@ def load_settings(path_or_mapping: str | os.PathLike | Mapping | None = None) ->
     -------
     dict
         The whole effective settings, for :func:`update_settings`, :func:`save_settings` and
-        :func:`request_parameters`. The old scope word ``image`` is returned as ``fov``.
+        :func:`request_parameters`.
 
     Raises
     ------
@@ -296,9 +296,8 @@ def update_settings(settings: Mapping, changes: Mapping) -> dict[str, Any]:
 def save_settings(settings: Mapping, path: str | os.PathLike) -> Path:
     """Write the whole settings to ``path`` (TOML, or JSON by suffix), atomically; return it.
 
-    Every section, key and value is checked first, a setting ``settings`` lacks is written
-    with its default, and the old scope word ``image`` is written ``fov``: a file this
-    function writes never holds ``image``.
+    Every section, key and value is checked first, and a setting ``settings`` lacks is written
+    with its default.
     """
     whole = _brick_settings.update_settings(default_settings(), settings, _defaults())
     return _brick_settings.save_settings(_checked(whole), path)

@@ -1,1 +1,0 @@
-- Pooling integer planes (`PooledHistogram`, and so `fit` and `image_summaries`) is faster and needs less memory: only the values of the occupied bins are computed. The results are unchanged.

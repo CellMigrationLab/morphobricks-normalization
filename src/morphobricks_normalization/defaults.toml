@@ -27,7 +27,7 @@ help = "Factor the robust z-score applies to the MAD (1.4826...: the standard de
 [common.scope]
 default = "biological_repeat"
 unit = ""
-help = "Which pixels one set of parameters is fitted from: biological_repeat (one repeat across all conditions), fov (all Z and T planes of one image), plane (one Z and T of one image) or patch. The old word image is read as fov."
+help = "Which pixels one set of parameters is fitted from: biological_repeat (one repeat across all conditions), fov (all Z and T planes of one image), plane (one Z and T of one image) or patch. The old word image is refused: write fov."
 
 [common.pooling]
 default = "pixels"

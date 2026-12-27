@@ -99,3 +99,15 @@ def test_pairing_by_folder_name_would_split_the_confirmed_groups() -> None:
     groups, issues = scope_groups(records, NormalizationSettings(), repeat_groups=None)
     assert len(groups) == 4  # one condition each: not the confirmed design
     assert {issue.code for issue in issues} == {"repeat_missing_conditions"}
+
+
+def test_the_guide_installs_preprocessing_before_the_block_that_imports_it() -> None:
+    """The install command of the guide installs this package alone (first user, v0.13.0)."""
+    text = USAGE.read_text(encoding="utf-8")
+    before = text[: text.index("from morphobricks_preprocessing import")]
+    command = re.search(
+        r'pip install "morphobricks-preprocessing @ git\+https://\S+@v[\d.]+"', before
+    )
+    assert command, "the command that installs morphobricks-preprocessing comes first"
+    assert "does not install" in before
+    assert "morphobricks_preprocessing" not in first_analysis()  # it works without it

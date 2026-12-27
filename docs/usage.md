@@ -61,7 +61,13 @@ prepared and imaged together, as you confirmed them in the preprocessing brick. 
 pairing as `repeat_groups`, which maps each `(condition, biological_repeat)` folder pair of the
 statistics file to its repeat group ([contract, section 4.2](advanced/contract.md#42-repeat-groups)).
 This library never reads the experiment design itself. With a preprocessing run, take the mapping
-and the statistics file from its output folder (here the one of the example data):
+and the statistics file from its output folder (here the one of the example data). `RunInputs`
+belongs to morphobricks-preprocessing, which the command above does not install. Skip this block,
+or install it first:
+
+```bash
+python -m pip install "morphobricks-preprocessing @ git+https://github.com/CellMigrationLab/morphobricks-preprocessing.git@v0.12.0"
+```
 
 ```python
 from morphobricks_preprocessing import RunInputs
@@ -71,8 +77,8 @@ repeat_groups = RunInputs.open(run).repeat_groups().groups
 statistics_file = f"{run}/plane_histograms.parquet"
 ```
 
-Below, both are written out for an experiment with two conditions: replace them with the lines
-above, and the group `A` and the channel `DNA` with your own (`repeat_01` and `DNA` in the example
+The next example works without it: the pairing and the file name are written out for an
+experiment with two conditions. For your own run, replace them with the lines above, and the group `A` and the channel `DNA` with your own (`repeat_01` and `DNA` in the example
 data). With `repeat_groups=None` the repeats are paired by folder name instead: rows of different
 conditions with the same `biological_repeat` folder name are one group. Use `None` only when
 matching folder names are the same biological repeat. Otherwise it

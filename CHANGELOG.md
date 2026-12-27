@@ -4,22 +4,33 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
-## v0.13.0a2 (2026-12-27)
+## v0.13.0 (2026-12-27)
 
-Second alpha of v0.13.0, for testing with the other bricks. It holds every change listed one by one
-in [`changelog.d/`](changelog.d/); v0.13.0 lists them here. New since v0.13.0a1: the old scope word
-`image` is refused, write `fov`; `canonical_scope` and three old private names are removed. The
-installation pages keep pointing to v0.12.1, the current release. No histogram, summary, scaling or
-normalized value changes, but a program that records this library's version with its results
-computes them once more with this alpha, and again with v0.13.0.
+### Added
 
-## v0.13.0a1 (2026-12-25)
+- The package now exports the names other code imported from its submodules: `check_region`,
+  `RegionMaskError`, `EMPTY_REGION`, `refuse_resolver_version`, `ResolverVersionError`,
+  `check_rgb`, `is_integer`, `CHANNEL_ID_PATTERN`, `DEFAULT_PERCENTILE` and `RGB_CHANNELS`. The
+  imports from the submodules still work.
 
-Alpha of v0.13.0, for testing with the other bricks. It holds every change listed one by one in
-[`changelog.d/`](changelog.d/); v0.13.0 lists them here. The installation pages keep pointing to
-v0.12.1, the current release. No histogram, summary, scaling or normalized value changes, but a
-program that records this library's version with its results computes them once more with this
-alpha, and again with v0.13.0.
+### Changed
+
+- NumPy 2.0 or newer is needed (before: 1.24). The guides name the supported Python versions,
+  3.11 to 3.14.
+- Faster, with less memory and the same results: pooling integer planes (`PooledHistogram`, `fit`,
+  `image_summaries`), counting saturated pixels, and histograms of float planes without NaN or
+  infinite pixels.
+
+### Removed
+
+- The old scope word `image` is refused in settings, requests and parameter rows: write `fov`.
+  The function `scope_words.canonical_scope`, which translated it, is removed.
+- `load_settings` refuses the flat settings that `to_dict()` wrote in v0.8.0 and earlier. Write the
+  same keys in a `[common]` section without `library_version`, and add `scope = "fov"` if they
+  name no scope: the values stay the same.
+- The module `morphobricks_normalization.csv_io` and the error name `CsvFormatError`: import from
+  `morphobricks_normalization` and catch `PlaneHistogramsError`, the same class.
+- The unused names `AXES`, `PLANE_AXES` and `SAMPLE_COUNT` of `morphobricks_normalization.stain`.
 
 ## v0.12.1 (2026-12-20)
 

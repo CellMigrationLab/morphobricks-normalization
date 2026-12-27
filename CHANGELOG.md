@@ -4,6 +4,15 @@ Release notes and migration notes of `morphobricks-normalization`. Numbers are p
 issues of [CellMigrationLab/morphobricks-normalization](https://github.com/CellMigrationLab/morphobricks-normalization).
 The decisions are in [docs/developer/plan.md](docs/developer/plan.md) §12.
 
+## v0.13.0a2 (2026-12-27)
+
+Second alpha of v0.13.0, for testing with the other bricks. It holds every change listed one by one
+in [`changelog.d/`](changelog.d/); v0.13.0 lists them here. New since v0.13.0a1: the old scope word
+`image` is refused, write `fov`; `canonical_scope` and three old private names are removed. The
+installation pages keep pointing to v0.12.1, the current release. No histogram, summary, scaling or
+normalized value changes, but a program that records this library's version with its results
+computes them once more with this alpha, and again with v0.13.0.
+
 ## v0.13.0a1 (2026-12-25)
 
 Alpha of v0.13.0, for testing with the other bricks. It holds every change listed one by one in

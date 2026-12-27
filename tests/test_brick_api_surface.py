@@ -56,6 +56,7 @@ SURFACE: dict[str, dict[str | None, tuple[str, ...]]] = {
         "PlaneHistogramsError": (CP,),
         "PlaneRecord": (CP,),
         "PooledHistogram": (CP, ME, MF),
+        "SCHEMA_VERSION": (PP,),
         "SINGLE": (ME,),
         "compute_plane_histogram": (CP, ME, MF, PP),
         "content_sha256": (CP, PP),
@@ -85,7 +86,6 @@ SURFACE: dict[str, dict[str | None, tuple[str, ...]]] = {
         "ResolverVersionError": (CP, MO, MR, PP),
         "refuse_resolver_version": (CP, ME, MF, MO, MR, FF, PP),
     },
-    f"{PACKAGE}.csv_io": {"SCHEMA_VERSION": (PP,)},
     f"{PACKAGE}.dtypes": {
         "MAX_BIN_COUNT": (PP,),
         "MIN_FLOAT_BIN_COUNT": (PP,),

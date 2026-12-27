@@ -75,9 +75,6 @@ from morphobricks_normalization.stain_presets import PRESETS_BY_MODALITY as PRES
 from morphobricks_normalization.stain_presets import SCALING_HINTS as SCALING_HINTS
 from morphobricks_normalization.stain_presets import StainPreset as StainPreset
 
-AXES = inputs.AXES
-PLANE_AXES = inputs.PLANE_AXES
-SAMPLE_COUNT = inputs.SAMPLE_COUNT
 COLOUR_SPACE = "srgb"
 INSTALL_HINT = "pip install morphobricks-normalization[histology]"
 POLARIZERS = ("circular", "linear")

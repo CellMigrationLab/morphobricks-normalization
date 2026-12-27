@@ -79,7 +79,6 @@ from .summaries import (
 from .table_format import (
     OUTPUT_FILENAME,
     SCHEMA_VERSION,
-    CsvFormatError,
     PlaneHistogramsError,
 )
 from .table_rows import TableCheckState, check_batch_records
@@ -102,7 +101,6 @@ __all__ = [
     "ChannelMeasurementError",
     "ChannelMeasurementFailure",
     "ChannelScopeIncompleteError",
-    "CsvFormatError",
     "HistogramSettings",
     "HistogramTail",
     "ImageSummary",

@@ -53,7 +53,7 @@ src/morphobricks_normalization/
                     make_plane_id and parse_plane_id (the one plane_id encoding), group_records; ChannelMeasurementFailure/Error (HV3)
   table_format.py   the layout of plane_histograms.parquet schema version 6 (Spec ADR 0008):
                     column names and types, SCHEMA_VERSION, OUTPUT_FILENAME, the writer
-                    profile, PlaneHistogramsError (reason) and its old name CsvFormatError
+                    profile, PlaneHistogramsError (reason)
   parquet_io.py     write/read plane_histograms.parquet: vectorised writer (non-zero bins
                     and their counts as two list columns per channel ID, atomic write),
                     reader, content_sha256 (PQ6), the refusal of v1-v5 tables by value;
@@ -63,8 +63,6 @@ src/morphobricks_normalization/
                     TableCheckState and check_batch_records check a table batch by batch (GR1)
   content_digest.py the canonical serialisation and SHA-256 of a checked table (PQ6);
                     column_chunk_bytes, the bytes of one chunk of a column (GR1)
-  csv_io.py         the old import path, re-exporting parquet_io and table_format for the
-                    calling bricks until they move; no reader or writer of its own
   pooling.py        PooledHistogram: pooled counts, never mean-of-means, tails by
                     their means for percentiles and by their moments for mean and std;
                     WeightedHistogram: histograms added with a weight each (Milestone 2);

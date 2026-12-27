@@ -146,11 +146,6 @@ class PlaneHistogramsError(ValueError):
         self.reason = reason
 
 
-# The name of the error before schema version 6. Kept as the same class, so the calling bricks
-# that catch it keep working until they name PlaneHistogramsError.
-CsvFormatError = PlaneHistogramsError
-
-
 def channel_column(feature: str, channel: str) -> str:
     """Column name of a per-channel feature, e.g. ``Intensity_MinIntensity_DNA``."""
     return f"{feature}_{channel}"

@@ -40,7 +40,7 @@ install are on the [advanced installation page](advanced/installation.md).
 
 The statistics file is written by morphobricks-preprocessing: run it on your experiment, and
 give this library the `plane_histograms.parquet` of its output folder. How to prepare and run
-preprocessing is in the [preprocessing user guide](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/user_guide.md).
+preprocessing is in the [preprocessing user guide](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/user_guide.md).
 The file must be schema version 6; a table of an older version (`plane_histograms.csv`, or a
 Parquet table of versions 1 to 5) is refused, not converted: run preprocessing again.
 

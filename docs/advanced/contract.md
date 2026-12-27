@@ -97,7 +97,7 @@ The names that change:
 ### 1.2 Pixel types, histograms, group statistics, linear parameters
 
 These rules were defined in the
-[preprocessing contract](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/contract.md)
+[preprocessing contract](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/contract.md)
 (§3, §4, §6 and §7) until the preprocessing follow-up P1 moved them here unchanged. The
 moved code (§1.1) implements them.
 

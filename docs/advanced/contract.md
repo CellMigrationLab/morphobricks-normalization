@@ -1,105 +1,29 @@
 # Normalization Brick Contract
 
-> See also: [Plan](../developer/plan.md) · [Preprocessing follow-up](../developer/archive/followup_preprocessing.md) (done) ·
-> [CellPatcher follow-up](../developer/archive/followup_cellpatcher.md) (done)
-
-This document fixes the rules other bricks can rely on: the methods, the scopes and repeat
-groups, the image types, the statistics file, the intensity checks, the parameter columns and
-the validation severities. It implements the decisions of the [plan](../developer/plan.md) (§12) as
-simplified on 26 October 2026 (N29–N40), with channels in columns (N41–N47) and with the RGB details of Milestone 3 (N48–N49), the intensity-check interface of Milestone 4 (N50–N53) and the robust histogram range of Milestone 5 (N54–N60); it does not change any of them. The earlier contract
-with modality profiles, purpose rules, colour statistics and references is withdrawn.
+The rules other bricks rely on: the methods, the scopes and repeat groups, the image types, the
+statistics file, the intensity checks, the parameter columns and the validation. It implements
+the owner's decisions of the [plan](../developer/plan.md) (§12); numbers N1–N73 refer to them.
+Release and migration notes are in the [CHANGELOG](../../CHANGELOG.md).
 
 - Changing a file format (§6) requires a new `schema_version` of that file.
 - Changing any other rule requires the project owner's approval and an entry in plan §12.
-- Values marked **Provisional** are defaults left to measurement by plan §13; they are
-  recorded with every result and may change once measured.
-
-| Section | Implemented in |
-|---|---|
-| 1. Existing code | Milestone 1 (moved unchanged; done) |
-| 2. Interface; 3.1–3.2 fluorescence methods; 4. Scopes and repeat groups; 8. Columns | Milestone 2 (done; `image_summaries` and `intensity_checks` of §2.2 in Milestone 4, done) |
-| 3.3 RGB method; 5. Image types | Milestone 3 (done) |
-| 1.3 and 6. Channels across columns (`plane_histograms.csv` schema version 3); per-channel columns of 7.1 and 8.1 | Milestone 2b (done; the columns of 7.1 in Milestone 4, done) |
-| 7. Intensity checks | Milestone 4 (done) |
-| 1.4 Robust histogram range and range check; `plane_histograms.csv` schema version 4 (6.2) | Milestone 5 (done) |
-| 1.5 and 6. Channels by canonical channel ID (`plane_histograms.csv` schema version 5); per-channel columns of 7.1 and 8.1 by ID | Stage 3 S3.2 ([ADR 0003](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0003-plane-histograms-v5.md); v0.5.0) |
-| 1.6 and 6.2. `plane_histograms.parquet` (schema version 6), its reader, writer and content digest | [ADR 0008](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0008-plane-histograms-v6.md) (v0.10.0) |
-| 3.5 Regions (`check_region`, `RegionEstimate`) and the resolver-version refusal | [ADR 0005](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0005-binary-masks.md) step 1 (plan N70; v0.7.0) |
-| 3.6 Stable optical-density helpers (`check_white`, `optical_density`, `rgb_yxc`) | Documented as stable API for preprocessing's H&E tissue mask (P2; no code change; v0.7.1) |
-| 3.7 Brightness of a time series (`time_series`) | Moved from the OpticalFlow3D Profiler (plan N72; v0.8.0) |
-| 9. Validation | With the milestone of each check |
+- Values marked **Provisional** are defaults left to measurement (plan §13); they are recorded
+  with every result and may change once measured. The only one is `min_images` (§7.2).
 
 Notation: `x` is a pixel value in source units; `n` a pixel count; channels are numbered
 from 0 in the image's channel order; R, G, B are channels 0, 1, 2 of an RGB image.
 
 ---
 
-## 1. Existing code (Milestone 1)
+## 1. Statistics
 
-### 1.1 Modules moved unchanged
+### 1.1 Label levels
 
-The following modules move from `morphobricks_preprocessing` (as of commit
-[`fd923c9`](https://github.com/CellMigrationLab/morphobricks-preprocessing/commit/fd923c95f4b36064e82ba4d4df8a294b7280d140),
-the commit CellPatcher pins) to the package `morphobricks_normalization`, with their tests
-(`test_histogram.py`, `test_csv_io.py`, `test_pooling.py`, `test_normalization.py`) and the
-test helpers they use (`conftest.py`, `simulation.py`, copied: other preprocessing tests
-keep using theirs):
-
-| Module | Public names |
-|---|---|
-| `dtypes.py` | `MAX_BIN_COUNT`, `DEFAULT_FLOAT_BIN_COUNT`, `MIN_FLOAT_BIN_COUNT`, `INTEGER_DTYPES`, `FLOAT_DTYPES`, `UnsupportedDtypeError`, `check_supported`, `is_integer`, `bit_depth`, `default_bin_count`, `validate_bin_count` |
-| `histogram.py` | `PlaneHistogram`, `compute_plane_histogram`, `compute_block_histogram`, `estimate_histogram_memory` |
-| `records.py` | `SINGLE`, `LEVELS`, `PlaneRecord`, `make_plane_id`, `group_records` |
-| `csv_io.py` | `SCHEMA_VERSION`, `OUTPUT_FILENAME`, `METADATA_COLUMNS`, `BIN_COLUMN_PREFIX`, `CsvFormatError`, `bin_column`, `write_plane_histograms`, `read_plane_histograms` |
-| `pooling.py` | `DEFAULT_PERCENTILES`, `NoValidPixelsError`, `PooledStatistics`, `PooledHistogram`, `pooled_statistics` |
-| `normalization.py` | `NORMAL_CONSISTENCY`, `NormalizationParameters`, `min_max`, `percentile_range`, `z_score`, `robust_z_score` |
-
-"Unchanged" means:
-
-- The code is the same, apart from the package name in imports and docstring
-  cross-references.
-- Histograms, CSV files and parameters are bit-identical to those of the preprocessing
-  package at that commit (plan §11).
-- Exceptions keep their types and messages (later milestones may raise subclasses of the
-  same types, so existing `except` clauses keep working).
-- The preprocessing brick keeps deprecated re-exports for one version (N6, follow-up P1).
-
-Additions in later milestones extend these modules or add new ones; they never change the
-behaviour of the names above, with one owner-approved exception (§1.3).
-
-### 1.3 Channels across columns (Milestone 2b)
-
-Decisions N41–N44 change the layout of the moved code's table: `plane_histograms.csv` holds
-one row per XYC plane with every channel in its own columns (schema version 3, §6.2), instead
-of one row per plane and channel. (Stage 3 replaces the C-index channel token and N43 by
-channel IDs and per-row presence, §1.5; this section records Milestone 2b.) Accordingly, in
-Milestone 2b:
-
-- `PlaneRecord` describes one XYC plane and holds one histogram per channel; `plane_id` has
-  no channel coordinate.
-- `write_plane_histograms` and `read_plane_histograms` write and read schema version 3
-  only; a table of version 1 or 2 is refused with `CsvFormatError` naming its version
-  (the preprocessing brick recomputes it on its next run). Since Milestone 5 they write and
-  read schema version 4 only (§1.4, N56), and since Stage 3 schema version 5 only (§1.5).
-- `group_records`, pooling and fitting take a channel index wherever they used the row's
-  `c`; pooled statistics, parameters and the histograms themselves are unchanged, bit for
-  bit.
-
-The names that change:
-
-| Module | Milestone 2b |
-|---|---|
-| `records.py` | `PlaneRecord(..., histograms, z, t, *, position_id)` (`position_id` is required and keyword-only; None and blank text are refused): `histograms` holds one `PlaneHistogram` per channel (a single histogram is accepted for one channel), all with the same pixel type, bin count and size; `channel_count`, `channel_histogram(c)`. No `c` and no `histogram`. `make_plane_id(path, z=, t=)`. `group_records` and `PlaneRecord.group_key` never used `c` and are unchanged. |
-| `csv_io.py` | `SCHEMA_VERSION = "3"`; `METADATA_COLUMNS` are the plane columns of §6.2; `CHANNEL_FEATURES`, `channel_column(feature, c)`, `channel_columns(c, bin_count)`; `BIN_COLUMN_PREFIX = "Histogram_Count"` and `bin_column(c, index)`. The writer raises `ValueError` and the reader `CsvFormatError` for different channel counts (N43). |
-| `pooling.py` | `PooledHistogram(histograms, channel=None)` and `pooled_statistics(..., channel=None)`: `channel` picks the channel of records and may be left out when every record has one channel. `WeightedHistogram` adds pooled histograms of one channel, as before. |
-| `fitting.py` | `fit` pools channel `i` of every row of the group; rows with different channel counts are refused. `Parameters.channels` and `select` (N46); `COLUMNS` holds the four `normalization_*` columns, `offset_column(i)` and `scale_column(i)` the per-channel ones. |
+`group_records` and `PlaneRecord.group_key` group rows by their folder labels at one of
+`records.LEVELS` (`condition`, `biological_repeat`, `technical_repeat`) or by `image`. They are
+separate from the normalization scopes, whose key is the function `group_key` (§4.1).
 
 ### 1.2 Pixel types, histograms, group statistics, linear parameters
-
-These rules were defined in the
-[preprocessing contract](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/contract.md)
-(§3, §4, §6 and §7) until the preprocessing follow-up P1 moved them here unchanged. The
-moved code (§1.1) implements them.
 
 #### 1.2.1 Pixel types and bin counts
 
@@ -134,7 +58,7 @@ Notation in this section: `n` = `bin_count`, `lo` = `binning_min`, `hi` = `binni
   distance between a bin's (or tail's) integers and the float64 standing in for them, rounded
   up. A bin is exact only when its representative equals its value, so `normalization_exact`
   is false for a group with such a value. Counts and bin limits stay exact integers. Below
-  `2**51` representatives and bound are exact float64 arithmetic, unchanged.
+  `2**51` representatives and bound are exact float64 arithmetic.
 
 ##### Float planes
 
@@ -154,25 +78,20 @@ and ±infinity are ignored.
   the smallest float64 that bounds every pixel (owner decision 38, L38). The representatives
   are rounded, so this can exceed `width / 2` by the representative's rounding (`[1, 2]` with
   3 bins: the first representative `1.1666666666666667` lies more than `1/6` above `1`, and
-  the bound is `0.16666666666666674`). Up to v0.10.0 ordinary ranges took `(hi/2 − lo/2) / n`,
-  a few float steps below the true distance on most ranges, and only subnormal limits or a
-  range below `n·2**-1000` took the exact distance (#129; two bins over `[-6, -4]·5e-324` give
-  5e-324, not 0).
+  the bound is `0.16666666666666674`).
 - Ultra-narrow ranges (#86): when `[lo, hi]` holds fewer representable floats than bins
   (`[0, 5e-324]` with 4 bins), bins that no value can fall in may share a representative
   (`0, 0, 5e-324, 5e-324`); they stay empty and the bin count is not reduced. Every bin that
   holds two or more representable values has a representative that falls in that bin. A bin
   holding exactly one can have a representative that rounds to the neighbouring float, in the
-  adjacent bin, because its midpoint is not representable. Bins and representatives are
-  unchanged by this statement.
+  adjacent bin, because its midpoint is not representable.
 
 ##### Planes read in blocks
 
 A plane too large for the memory limit is read in blocks (rectangles of its stored strips,
 tiles or chunks). Its extrema, pixel counts and bin counts are exactly those of the whole
 plane, so a row never depends on whether, or in which blocks, its plane was read. With the
-robust range (§1.4) this holds for the limits, the counts and the tail counts too; only the
-tails' float sums may differ in the last bits, because they are added block by block.
+robust range (§1.4) this holds for the limits, the counts and the tails' moments too.
 
 Every non-empty block must hold the plane's pixel type: a block of another type (another
 kind, width or signedness) is refused with `ValueError` naming the block and both types,
@@ -207,7 +126,7 @@ filled in:
 - An empty tail has count, mean and standard deviation 0. A populated tail has a finite
   mean within its range (between its extremum and its binning limit) and a finite standard
   deviation of 0 or more and at most half that range (relative slack 1e-9 plus one float64
-  step). Both are always finite for finite pixels (schema version 5, below).
+  step). Both are always finite for finite pixels.
 - Pooling adds the counts as integers, so a group's pixel count is exact; a group of more
   than 2**63 − 1 finite pixels is refused.
 
@@ -221,7 +140,7 @@ tail's mean and its count.
 |---|---|---|
 | min, max | Smallest `pixel_min`, largest `pixel_max` | Exact |
 | mean, std | Count-weighted mean and population std (÷N) of representatives; tails count with their centred moments (count, mean, std, §1.4). The weighted sums are correctly rounded sums of the products (`math.fsum`), so they never depend on the CPU thread count or BLAS library (#67). When the squares overflow float64 although every value is finite (`[-1e200, 1e200]`), the std is computed with the values divided by a power of two, exactly, so a finite spread is never reported as infinite (#33) | Exact for exact histograms; otherwise very close (errors cancel) |
-| percentile q | Smallest representative with cumulative count ≥ `max(1, ceil(q · N / 100))`, computed in exact integer arithmetic with `q` the declared decimal (the shortest decimal of the float, so `7.0` is 7 and `99.9` is 999/10; ChatGPT bt B2). This is numpy `inverted_cdf` except where NumPy's float64 product `q/100 · N` rounds past a whole number: `q = 7`, `N = 100` (NumPy rank 8, here 7) or `q = 99.9`, `N = 1000` (NumPy 1000, here 999). `q` is promoted to float64 first (`np.float32(99.9)` is 99.9000015258789). A one-rank difference moves the value to the adjacent order statistic: the change is the difference between those two order statistics, unbounded in general (ChatGPT bz B2) | Within the group's largest per-plane bound |
+| percentile q | Smallest representative with cumulative count ≥ `max(1, ceil(q · N / 100))`, computed in exact integer arithmetic with `q` the declared decimal (the shortest decimal of the float, so `7.0` is 7 and `99.9` is 999/10). This is numpy `inverted_cdf` except where NumPy's float64 product `q/100 · N` rounds past a whole number: `q = 7`, `N = 100` (NumPy rank 8, here 7) or `q = 99.9`, `N = 1000` (NumPy 1000, here 999). `q` is promoted to float64 first (`np.float32(99.9)` is 99.9000015258789). A one-rank difference moves the value to the adjacent order statistic: the change is the difference between those two order statistics, unbounded in general | Within the group's largest per-plane bound |
 | median | 50th percentile | As percentiles |
 | MAD | Median of \|representative − median\| | Within twice the bound |
 
@@ -251,9 +170,34 @@ normalized.
 pooled histogram has `max_representative_error == 0`, so never when a histogram has tails
 (§1.4).
 
-### 1.4 Robust histogram range (Milestone 5)
+### 1.3 Channels across columns, by channel ID
 
-Decisions N54–N60, for issue #12: one hot pixel in a float plane stretches the equal-width
+Every table holds one row per XYC plane, with each channel's values in its own columns (N41),
+named by its **canonical channel ID** from the confirmed experiment description (experiment-v1
+§3.1, §4.3; N61, N62), never by its position in the image. Images of one experiment may have
+different channels; a channel is pooled, summarized and checked only over the planes that have
+it. A fitted group in which only some planes have a channel is refused
+(`ChannelScopeIncompleteError`, the Spec's `A_SCOPE_INCOMPLETE`, experiment-v1 §8, which it
+carries as its `code` attribute) unless the user selects those planes with
+`NormalizationSettings(partial_channels="planes_with_channel")`, which is stored with the run's
+settings (§8.3) and reported per fit (`channel_partially_present`, §9.2). An index given where
+an ID is expected is refused (`ValueError`), never read as an ID.
+
+**The channel-ID rule (issue #122).** `check_channel_id`, which every reader and every function
+taking channel IDs calls, applies the Spec's rules (experiment-v1 §3.2, as vendored in
+`tests/spec_fixtures`): the Token rule `^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$`; and, compared
+case-folded, neither one of the missing-value words (`channels.MISSING_VALUE_WORDS`, for example
+`NA`, `nan`, `none`, `null`; a column `..._NA` reads back as missing; `E_ID_TEXT`) nor a reserved
+name (`channels.RESERVED_IDS`: `whole`, `cell`, `nucleus`, `cytoplasm`, `ring`,
+`expanded_nucleus`, `condition`, `biological_repeat`, `repeat`, `technical_repeat`,
+`position_id`, `image_file`, `image_path`, `mask_file`, `patch_file`, `patch_id`, `label_id`,
+`z`, `z0`, `z1`, `c`, `t`; `E_ID_RESERVED`). A bad ID is refused with a `ValueError` naming the
+list. Names next to the lists (`c1`, `t0`, `label`, `NA_488`) and `R`, `G`, `B` are valid. A test
+reads both lists from the vendored Spec text, so they are the Spec's exactly.
+
+### 1.4 Robust histogram range
+
+Decisions N54–N60 (issue #12): one hot pixel in a float plane stretches the equal-width
 bins of §1.2.2 over its value and squeezes every other pixel into a few bins, so percentile
 parameters become coarse, or cannot be computed.
 
@@ -264,8 +208,7 @@ once per run with `to_dict()` (keys `library_version`, `histogram_range`,
 `settings=` to `compute_plane_histogram`, `compute_block_histogram`,
 `histogram_with_range_check` and `estimate_histogram_memory`; None is the default.
 
-- `histogram_range="minmax"` (default, N54): bins span the plane's exact minimum to maximum,
-  as before. Histograms, tables and parameters do not change.
+- `histogram_range="minmax"` (default, N54): bins span the plane's exact minimum to maximum.
 - `histogram_range="robust"` (N55) changes only channel planes whose min-max histogram would
   not be exact: float planes that are not constant, and integer planes with more values than
   bins (`W > n`). Exact histograms (8- and 16-bit planes with the default one bin per value,
@@ -277,16 +220,14 @@ at `robust_quantiles = (q_low, q_high)` in percent: the value of rank
 (the percentile rule of §1.2.3: NumPy's `method="inverted_cdf"` except where its float64
 product rounds past a whole number), so both are pixel values. The bins
 span `[lo, hi]` with the rules of §1.2.2. Pixels `x < lo` form the **underflow** and pixels
-`x > hi` the **overflow**; each tail keeps its **centred moments** (`HistogramTail`, schema
-version 5; owner decision of 11 November 2026, N65): its count, its mean and its population
+`x > hi` the **overflow**; each tail keeps its **centred moments** (`HistogramTail`, N65): its count, its mean and its population
 standard deviation about its mean. Every pixel is taken at its exact value (a float as its
 significand times a power of two, an integer as itself), the sum and the sum of squares are
 accumulated as exact rationals over all blocks, and the mean and the standard deviation are
-each rounded once to the nearest float64 (`tail_moments.py`). So nothing cancels (the raw
-float64 sums of squares of version 4 lost the spread of large values with a small spread),
+each rounded once to the nearest float64 (`tail_moments.py`). So nothing cancels,
 nothing overflows (the mean lies in the tail's range, the standard deviation is at most half
-of it, for every finite pixel; the raw squares overflowed beyond about `1.3e154`), and a plane
-gives the same bits whole or in blocks of any size or order. No scale column is needed. `Histogram_BinningMin/Max_<ID>` hold `lo` and
+of it, for every finite pixel), and a plane gives the same bits whole or in blocks of any size
+or order. `Histogram_BinningMin/Max_<ID>` hold `lo` and
 `hi`; `Intensity_Min/MaxIntensity_<ID>` stay the exact extrema. A limit equals its extremum
 exactly when its tail is empty. With the default quantiles, a plane of at most 10,000 finite
 pixels keeps its extrema as limits; a 512 × 512 plane has 26 pixels in each tail.
@@ -307,14 +248,10 @@ pixels keeps its extrema as limits; a 512 × 512 plane has 26 pixels in each tai
 - `max_representative_error` is the larger of the bins' bound and, for each non-empty tail,
   the larger distance from the tail's mean to its two ends (`max(mean − pixel_min,
   lo − mean)` for the underflow, `max(mean − hi, pixel_max − mean)` for the overflow). This
-  distance is computed exactly and rounded up to a float64 at every magnitude, for integer
-  planes since #129 (below `2**51` the float64 subtraction could be half a step low) and for
-  float planes since L38 (the subtraction rounded low on most tails); a distance past the
-  float64 range is `inf`, never a false finite bound. It is
+  distance is computed exactly and rounded up to a float64 at every magnitude (#129, L38); a
+  distance past the float64 range is `inf`, never a false finite bound. It is
   positive whenever a tail is not empty, so `normalization_exact` is false and `fit` gives
   `approximate_parameters`.
-- Without tails, every statistic is computed as before, bit for bit (a version-3 table and
-  its version-4 equivalent give the same parameters).
 
 **Quantiles and passes (N58).** The quantiles are exact order statistics, found by radix
 selection over the pixels' ordered bit patterns, 16 bits per pass; whole planes and planes
@@ -352,78 +289,10 @@ limits and the robust central bins in the message. Only the preprocessing brick 
 in its step 3. A channel must be a canonical channel ID (an index is refused, nothing is parsed),
 and the narrow planes of one channel must share one set of settings (range, central
 percentiles, robust quantiles, `min_central_bins`); otherwise `IncompatibleRangeChecksError`
-(a `ValueError`) names the planes of each setting (issue #59). `fit` adds no warning and its zero-spread error is unchanged (N57).
+(a `ValueError`) names the planes of each setting (issue #59). `fit` adds no warning (N57).
 
 Parameters fitted from pixels (§4.5) use min-max histograms; the setting applies to
-`plane_histograms.csv`.
-
-The names that change in Milestone 5:
-
-| Module | Milestone 5 |
-|---|---|
-| `histogram.py` | `PlaneHistogram` gains `pixel_min` and `pixel_max` as stored fields (defaulting to `binning_min`, `binning_max` up to `v0.3.3`; from #47 they must be given whenever the plane has valid pixels), `underflow` and `overflow` (`HistogramTail(count, sum, sum_of_squares)`, empty by default) and `has_tails`; `is_exact` and `max_representative_error` include the tails. `compute_plane_histogram`, `compute_block_histogram` and `estimate_histogram_memory` take `settings`; new `histogram_with_range_check`. |
-| `ranges.py` (new) | `HistogramSettings`, `RangeCheck`, `range_check_issues`. |
-| `csv_io.py` | `SCHEMA_VERSION = "4"`; `CHANNEL_FEATURES` gains the six tail features (§6.2). |
-| `pooling.py` | `PooledHistogram.values`/`counts` include one pair per tail; `bin_values`, `bin_counts` and `tails` give the bins alone and the tails' sums; `WeightedHistogram` the same, weighted. |
-
-### 1.5 Channels by canonical channel ID (Stage 3, ADR 0003)
-
-The owner's decisions of 10 November 2026 (MorphoBricks-Spec ADR 0003, HV1-HV4; plan N61-N64)
-replace the C index as the channel token: a channel is named by its **canonical channel ID**
-from the confirmed experiment description (experiment-v1 §3.1, §4.3), whose Token rule
-`^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*$` it follows. Images of one experiment may have
-different channels (N43 is replaced by per-row presence); a channel is pooled, summarized and
-checked only over the planes that have it, never by its position in the image. A fitted group
-in which only some planes have a channel is refused (`ChannelScopeIncompleteError`, the Spec's
-`A_SCOPE_INCOMPLETE`, experiment-v1 §8, which it carries as its `code` attribute) unless the user selects those planes with
-`NormalizationSettings(partial_channels="planes_with_channel")`, which is stored with the run's
-settings (§8.3) and reported per fit (`channel_partially_present`, §9.2). An index given where
-an ID is expected is refused (`ValueError`), never read as an ID.
-
-**The whole channel-ID rule (issue #122).** `check_channel_id`, which every reader and every
-function taking channel IDs calls, applies the Spec's rules for a channel ID (experiment-v1
-§3.2, MorphoBricks-Spec `1167108` as vendored in `tests/spec_fixtures`), not the Token expression
-alone: a Token whose case-folded form is one of the Label rule's missing-value words
-(`channels.MISSING_VALUE_WORDS`: `NA`, `nan`, `none`, `null`; a column `..._NA` reads back as
-missing; the Spec's `E_ID_TEXT`) or on the reserved list (`channels.RESERVED_IDS`: `whole`,
-`cell`, `nucleus`, `cytoplasm`, `ring`, `expanded_nucleus`, `condition`, `biological_repeat`,
-`repeat`, `technical_repeat`, `position_id`, `image_file`, `image_path`, `mask_file`,
-`patch_file`, `patch_id`, `label_id`, `z`, `z0`, `z1`, `c`, `t`; `E_ID_RESERVED`) is refused
-with a `ValueError` naming the list. Names next to the lists (`c1`, `t0`, `label`, `NA_488`)
-and `R`, `G`, `B` stay valid. A test reads both lists from the vendored Spec text, so they are
-the Spec's exactly. A table holding such an ID is refused by the reader (§6.2), as for any
-channel ID that is not a Token.
-
-| Module | Stage 3 (schema version 5) |
-|---|---|
-| `channels.py` (new) | `CHANNEL_ID_PATTERN`, `check_channel_id`, `check_channel_ids`. |
-| `records.py` | `PlaneRecord(..., *, position_id, channels)`: `channels` (required, keyword-only) is the plane's IDs in source order (the unit's list), one per histogram; `has_channel(id)`, `channel_histogram(id)`. `ChannelMeasurementFailure(plane_id, channel, reason)`, `ChannelMeasurementError` (with `removed`, the earlier table the writer removed, §6.2) and `check_measurements` (HV3); `check_universe`. `different_channel_counts` is removed; `same_channels_per_image` refuses an image whose planes list different channels. |
-| `csv_io.py` | `SCHEMA_VERSION = "5"`; `CHANNELS_COLUMN`; `write_plane_histograms(records, path, *, channel_ids, failures=())`; `read_plane_histogram_table(path)` gives `PlaneHistogramTable(channel_ids, records)`, `read_plane_histograms` its records; `table_header(ids, bin_count)`, `header_channels(header)`; `channel_column(feature, id)`, `bin_column(id, index)`, `channel_columns(id, bin_count)`. |
-| `pooling.py` | `PooledHistogram(histograms, channel=None)`: `channel` is an ID; a record without it is refused, not skipped. |
-| `settings.py` | `NormalizationSettings.partial_channels`: `"refuse"` (default) or `"planes_with_channel"` (§8.3). |
-| `fitting.py`, `parameters.py` (new) | `fit(..., channels=None)`: for rows, the IDs to fit (default all the rows have; a channel only some rows have raises `ChannelScopeIncompleteError` unless `partial_channels="planes_with_channel"`); for pixels, the ID of each entry along `channel_axis` (required except for RGB, `R`, `G`, `B`). `Parameters` (moved to `parameters.py`, re-exported by `fitting`) holds `channels` as sorted IDs (required); `select(ids)`; `apply(pixels, channel_axis=, channels=)`; columns `Normalization_Offset_<ID>`, `Normalization_Scale_<ID>` and `normalization_parameters_version` = `2` (§8.1). |
-| `summaries.py`, `checks.py`, `ranges.py`, `issues.py` | `ImageSummary.channels` (sorted IDs); `summary_columns(channel_ids)`; checks compare a channel among the images that have it; `range_check_issues` takes `(plane_id, channel_id, check)`; `Issue.channel` is an ID; new warning `channel_partially_present` (§9.2). |
-| `rgb.py` | RGB rows and arrays have the channels `R`, `G`, `B` in this order (experiment-v1 §4.4b); `check_rgb_channels`. |
-
-For planes whose channels are all present, histograms and fitted numbers are those of schema
-version 4 for the same pixels, bit for bit; only names change (and the parameter columns gain
-their version column, §8.1).
-
-### 1.6 Schema version 6: a Parquet table (ADR 0008, v0.10.0)
-
-[ADR 0008](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0008-plane-histograms-v6.md) (accepted 19 November 2026) replaces `plane_histograms.csv` (schema version 5)
-by `plane_histograms.parquet` (schema version 6). Only the storage changes: the bins stay exact,
-and `PlaneHistogram` keeps its dense counts, so histograms, pooled statistics, summaries, checks
-and fitted numbers are bit-identical to version 5 for the same pixels (`tools/dump_outputs.py`
-gives the same dump but for the table's own digest line). `pyarrow>=18` becomes a required
-dependency, imported only when a table is read or written (PQ8).
-
-| Module | Schema version 6 |
-|---|---|
-| `table_format.py` (new) | `SCHEMA_VERSION = 6` (an int); `OUTPUT_FILENAME = "plane_histograms.parquet"`; `METADATA_COLUMNS`, `CHANNELS_COLUMN`, `CHANNEL_FEATURES` (13, ending with `Histogram_Bins`, `Histogram_Counts`), `column_types(ids)`, `table_header(ids)`, `header_channels(header)`, `channel_column`, `channel_columns(id)`; `WRITER_PROFILE` (PQ5); `PlaneHistogramsError` (a `ValueError` with `reason`). |
-| `parquet_io.py` (new) | `write_plane_histograms(records, path, *, channel_ids, failures=())` (unchanged signature); `read_plane_histogram_table(path)` and `read_plane_histograms(path)` (unchanged results); `content_sha256(path)` and `read_with_content_sha256(path)` (PQ6). |
-| `table_rows.py`, `content_digest.py` (new) | The reader's checks and the rebuilt records (PQ4); the canonical serialisation and its SHA-256 (PQ6). Pure: they never import `pyarrow`. Their per-batch and per-chunk steps are public for reading in parts (§2.3). |
-| `csv_io.py` | Removed: import from the package or from `parquet_io`. `bin_column`, `BIN_COLUMN_PREFIX` and the bin-count argument of `table_header` and `channel_columns` are gone (there are no per-bin columns). |
+`plane_histograms.parquet`.
 
 ---
 
@@ -471,7 +340,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 |---|---|
 | `check_settings` | Checks the method against the image type (§5) and the scope against the available statistics (§4.5) using the settings alone, so a calling brick can refuse a choice before reading any image. Raises `MethodNotAllowedError` (a `ValueError`) with a message of §9.1. |
 | `group_key` | The group of a row at the settings' scope (§4.1). `biological_repeat` needs `repeat_groups`; without it, repeats match by name (§4.2). |
-| `fit` | One entry point for every method; dispatches on `settings.image_type` and `settings.method`. Statistics are pooled histograms per channel, or pixels; with `pooling="conditions"` the histograms carry their condition (§4.3). Channels are pooled by ID; a channel only some rows of the group have raises `ChannelScopeIncompleteError` unless `settings.partial_channels` is `"planes_with_channel"` (§1.5). Never reads files and never walks folders. |
+| `fit` | One entry point for every method; dispatches on `settings.image_type` and `settings.method`. Statistics are pooled histograms per channel, or pixels; with `pooling="conditions"` the histograms carry their condition (§4.3). Channels are pooled by ID (`channels` picks some; default all the rows have); for pixels, `channels` gives the ID of each entry along `channel_axis`, required except for `rgb`. A channel only some rows of the group have raises `ChannelScopeIncompleteError` unless `settings.partial_channels` is `"planes_with_channel"` (§1.3). Never reads files and never walks folders. |
 | `scope_incomplete` | The check-only half of `fit` for rows (issue #96): returns the `ChannelScopeIncompleteError` (`A_SCOPE_INCOMPLETE`) that `fit(records, settings, group=group, channels=channels)` would raise for the rows' channel presence, not raised, or None when `fit` would not refuse it (every row has every channel to fit, `partial_channels="planes_with_channel"`, or RGB rows). It runs `fit`'s own code up to that refusal (settings check, row checks, requested channels, RGB exemption, `partial_channels`), so the message and `channels` mapping are `fit`'s, and it raises what `fit` raises before it (no rows, a repeated `plane_id`, a requested channel in no row, ...). Nothing is pooled, so a calling brick can decide scope completeness from `plane_histograms.parquet` before reading any image. |
 | `apply` | Returns a new float32 array; the input is never modified. `channel_axis` gives the channel axis of `pixels` and `channels` the ID of each entry along it (each entry gets its own ID's parameters; for `rgb` it defaults to `R`, `G`, `B`); both may be left out for one channel. No clipping by default (N19): `clip=(low, high)` (two finite numbers, `low < high`, refused otherwise with `NormalizationParameters.apply`'s messages) limits the float32 result to `[float32(low), float32(high)]` after normalizing (issue #119, CellPatcher's rule), which equals clipping in float64 before the cast; NaN stays NaN. Non-finite pixels stay non-finite. Computed in float64 for fluorescence (§3.2) and with CSBDeep's float32 arithmetic for `rgb` (§3.3). |
 | `unapply` | The inverse of `apply`'s arithmetic (issue #119): `values * scale + offset` per channel, computed in float64 and returned as a new float32 array, with `channel_axis` and `channels` as for `apply` (RGB parameters share one offset and scale). Equal bit for bit to CellPatcher's `PatchNormalization.unapply` (`export_values="raw"`); `unapply(apply(x))` equals `x` within the two float32 roundings. Clipped values are not restored. |
@@ -479,7 +348,7 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | `to_columns` / `from_columns` | The columns of §8.1 as text in the format of §8.2; `from_columns(to_columns(p)) == p` exactly. `from_columns` first refuses a row whose `normalization_parameters_version` is missing or not `2` (§8.1). `to_columns` writes the pairs of `channels` only; `from_columns` reads every channel whose pair is filled and skips channels whose pair is blank (N46). `from_columns` refuses a `normalization_scope` that is not one of §4.1's scopes, and one that differs from `settings.scope` (issue #37): parameters are read with the settings of the run that wrote them, method and scope alike, so FOV-scope parameters are never read as biological-repeat, plane or patch ones. |
 | Validity | `Parameters` and `NormalizationParameters` refuse, when made, an offset that is not finite and a scale that is not finite and above 0, naming the channel or method; `Parameters.channels`, `select` and `apply` take canonical channel IDs only (text following the Token rule; an index, a boolean or other text is refused, never converted). Non-finite pixels stay non-finite in `apply`. |
 | `default_settings`, `load_settings`, `update_settings`, `save_settings`, `request_parameters` | The five functions of `morphobricks_normalization.settings` (MorphoBricks-Spec ADR 0011, §8.3), the same names in every brick. Every value is checked by `NormalizationSettings` when settings are loaded, updated or saved; an unknown section or key is refused, naming it. `NormalizationSettings(**request_parameters(load_settings(save_settings(s.to_settings(), path)))) == s`. |
-| `to_dict` / `from_dict` | **Removed** in v0.10.0 (deprecated in v0.9.0): the flat dictionaries of v0.8.0 and earlier. What `to_dict` wrote is refused by `load_settings` (§8.3). |
+| `write_plane_histograms(records, path, *, channel_ids, failures=())`, `read_plane_histogram_table(path)`, `read_plane_histograms(path)`, `content_sha256(path)`, `read_with_content_sha256(path)` | §6.2. The table reader gives a `PlaneHistogramTable` (`channel_ids`, `records`), `read_plane_histograms` its records. |
 | `image_summaries`, `saturated_count`, `intensity_checks`, `compare_repeats` | §7. |
 
 The library never prints. Errors are raised as exceptions with plain-language messages;
@@ -497,25 +366,19 @@ pinned. Removing or moving a listed name, or changing a pinned signature, is a b
 it needs the owner's approval, a plan §12 entry and a **Breaking** CHANGELOG entry. New names may
 be added; the table is regenerated when a brick imports a new one.
 
-**Public names for what was reached privately (roadmap GR1).** No brick may import a private
-name of another (MorphoBricks roadmap GR1). Up to v0.12.0 morphobricks-preprocessing, which reads
-`plane_histograms.parquet` in parts and pools histograms a few at a time, used six private names;
-they have public, documented names now, in their module's `__all__` and the root's:
+**Reading the table in parts.** No brick may import a private name of another (MorphoBricks
+roadmap GR1). A brick that reads `plane_histograms.parquet` in parts and pools histograms a few
+at a time uses these public names, whose signatures are pinned:
 
-| Private name (v0.12.0) | Public name | Use |
-|---|---|---|
-| `content_digest._number_bytes`, `_string_bytes`, `_list_bytes`, with `_NUMBERS`, `_ELEMENTS` | `content_digest.column_chunk_bytes(chunk, kind)` | The PQ6 bytes of one chunk of a column of type `kind` (`table_rows.type_name`); consecutive chunks join into the column's bytes, so a digest can be computed part by part. |
-| `pooling._merge` | `pooling.merge_counts(values, counts)` (home `count_merge`) | `PooledHistogram`'s merge of (value, count) pairs: sorted distinct values and exact `int64` count sums. |
-| `table_rows._TableState` | `table_rows.TableCheckState` | What the rows checked so far fix; one per table, passed to every batch in order. |
-| `table_rows._batch_records` | `table_rows.check_batch_records(batch, ids, path, start, state)` | `check_table`'s row checks and rebuilt records for one record batch, after `check_table` has checked the header. |
-
-Each gives what the private route gave, byte for byte (`tests/test_cross_brick_helpers.py`);
-the signatures of the three functions are pinned. The private names of the last three rows are
-gone: the calling brick has moved.
+| Name | Use |
+|---|---|
+| `content_digest.column_chunk_bytes(chunk, kind)` | The PQ6 bytes of one chunk of a column of type `kind` (`table_rows.type_name`); consecutive chunks join into the column's bytes, so a digest can be computed part by part. |
+| `pooling.merge_counts(values, counts)` (home `count_merge`) | `PooledHistogram`'s merge of (value, count) pairs: sorted distinct values and exact `int64` count sums. |
+| `table_rows.TableCheckState` | What the rows checked so far fix; one per table, passed to every batch in order. |
+| `table_rows.check_batch_records(batch, ids, path, start, state)` | `check_table`'s row checks and rebuilt records for one record batch, after `check_table` has checked the header. |
 
 **Shared names at the package root.** Four names the other bricks import from the submodules that
-define them are also in the root's `__all__`: the same objects, with their rules unchanged. The
-submodule routes stay.
+define them are also in the root's `__all__`: the same objects.
 
 | Name | Defined in | What it is |
 |---|---|---|
@@ -532,7 +395,7 @@ submodule routes stay.
 ### 3.1 Identifiers
 
 The method identifier is a setting (`settings.method`); the written name is what
-`normalization_method` holds (§8.1). The fluorescence names are those written today.
+`normalization_method` holds (§8.1).
 
 | Image type | `method` | Written name |
 |---|---|---|
@@ -543,8 +406,7 @@ Each percentile value in a name is the shortest decimal that reads back as exact
 float, never in exponent form (`percentile_name`, used by `percentile_range` and
 `NormalizationSettings.method_name`): `1`, `99.8`, `1.000001`, `0.00001`; `-0.0` is written `0`.
 The name therefore identifies the percentiles exactly, and `from_columns` refuses a row whose
-percentiles differ from the settings' however little (issue #35). Values with at most six
-significant digits and at least `0.0001` are written as `:g` wrote them before.
+percentiles differ from the settings' however little (issue #35).
 
 ### 3.2 Fluorescence
 
@@ -594,12 +456,12 @@ y_c    = (x_c − offset) / scale          for c = R, G, B
 
 ---
 
-### 3.4 Image-to-scalar presets (`stain.py`, issue #94, plan N67, N68, N69)
+### 3.4 Image-to-scalar presets (`stain.py`, plan N67, N68, N69)
 
-A method family of its own, separate from §3.3 (which is unchanged): `to_scalar(pixels, *,
+A method family of its own, separate from §3.3: `to_scalar(pixels, *,
 axes, preset, white=None, stain_vectors=None, polarizer=None)` returns `ScalarResult(image,
 exclusion, provenance)`, one float32 `(Y, X)` map of one declared imaging unit, for consumers
-that need one channel (FiberFeatures first). normalization owns the conversion; consumers call
+that need one channel. normalization owns the conversion; consumers call
 it and never reimplement it. `rgb_to_scalar(pixels, *, axes, preset)` (N67) is `to_scalar`
 without the optional arguments. No file reading, tiling, segmentation or WSI handling is done
 here. Modules: `stain.py` (API), `stain_presets.py` (registry, hints, default vectors; re-exported
@@ -633,8 +495,7 @@ biologically (`Eosin` is eosin-derived texture, not collagen).
 | `he_custom` | brightfield | `custom_od` | concentration of `"eosin"` | concentration of `"hematoxylin"` | white (stain_vectors optional: defaults) | fixed | `exclude_nuclei_rbc_empty` | eosin fibrillar texture, not collagen-specific |
 | `trichrome_custom` | brightfield | `custom_od` | concentration of `"collagen"` | concentration of `"ponceau_fuchsin"` | white (stain_vectors optional: defaults) | fixed | `exclude_nuclei` | collagen |
 
-`stain` is `"he"`, `"picrosirius_red"`, `"trichrome_blue"`, `"trichrome_green"` (the values
-proposed in MorphoBricks-Spec #36) or `None` (colour projections, passthrough,
+`stain` is `"he"`, `"picrosirius_red"`, `"trichrome_blue"`, `"trichrome_green"` or `None` (colour projections, passthrough,
 `trichrome_custom`). `PRESETS_BY_MODALITY` lists the ids by modality. `trichrome_blue` uses
 scikit-image's Methyl Blue/Ponceau Fuchsin matrix, not a universal Masson profile; for a
 slide-specific profile use `trichrome_custom`.
@@ -644,7 +505,7 @@ structure of interest has higher values than its surroundings; a signal directio
 amount),
 `scaling` (`"per_image"` or `"fixed"`), `mask` (`exclude_nuclei_rbc_empty`, `exclude_nuclei`,
 `exclude_counterstain`, `background`, `none`, `optional`) and `measures` (short text). They
-are recommendations for consumers (FiberFeatures #214), **never applied here**.
+are recommendations for consumers, **never applied here**.
 
 **Arguments.** A preset's `needs` lists the optional arguments it requires (each one missing is
 refused) and its `accepts` those it uses when given; every other argument (`white` for
@@ -660,7 +521,7 @@ Hue is not used (later, as a separate feature).
 
 **Checking a request without pixels** (issue #97). `check_options(preset, *, white=None,
 stain_vectors=None, polarizer=None) -> None` makes, without any pixel, every check `to_scalar`
-makes of the preset and of these arguments, so a consumer (FiberFeatures, MorphoFeature) refuses
+makes of the preset and of these arguments, so a consumer refuses
 an unusable conversion request when planning, before it reads an image:
 
 - an unknown preset, refused with the known ones listed;
@@ -679,28 +540,10 @@ an unusable conversion request when planning, before it reads an image:
   above 50 refused (`custom_od` below).
 
 It raises the exceptions `to_scalar` raises for these inputs, with the same messages, and
-returns `None` when the request is usable. The types and messages are those of v0.6.0 except
-where a later version changed what is accepted:
-
-- the two safety fixes of PR #98 (a polarizer that is not a `str`; masked content nested in
-  object arrays or sequences), which v0.6.0 accepted or refused later with another message;
-- since v0.11.0 (#129), a stain vector with a negative component is refused, with its own
-  message. v0.6.0 accepted one, so a fully negated vector flipped the sign of the map; the
-  v0.6.0 parity case "collinear opposite sign" (a vector and its negation) is now refused as a
-  negative vector, not as collinear (`REFUSED_SINCE_129` in
-  `tests/test_stain_check_options.py`). This concerns the *declared or estimated stain vectors*
-  only: a pixel brighter than the white has a negative optical density, which is kept (never
-  clamped) and counted in `above_white_fraction`, and negative concentrations are kept too
-  (`negative_fraction`);
-- since v0.11.0 (#129), a white below `FLOOR` (1) is refused with its own message (v0.6.0
-  accepted one above 0, and a subnormal white gave a non-finite map); the message of v0.6.0's
-  `(0, 255]` refusal is kept;
-- since v0.11.0 (#129), the norm of a stain vector is taken after an exact power-of-two
-  division, so a vector with very large finite components (1e300, 1e308) is accepted with the
-  unit vector of the same direction. Before, the squared norm overflowed and the request failed
-  with NumPy's `LinAlgError` ("SVD did not converge"; v0.10.0, 1e300 and 1e308). A vector that
-  was accepted keeps its unit vector bit for bit (20,000 random positive vectors of scales
-  1e-5 to 1e149, v0.10.0 against v0.11.0).
+returns `None` when the request is usable. Only *declared or estimated stain vectors* may not be
+negative (#129): a pixel brighter than the white has a negative optical density, which is kept
+(never clamped) and counted in `above_white_fraction`, and negative concentrations are kept too
+(`negative_fraction`).
 
 `to_scalar` runs the same code first, so there is one
 implementation: an argument error is reported before any pixel or `axes` check, and only the
@@ -766,17 +609,17 @@ told apart); it is `None` for every other method.
   are refused together, naming every one in mapping order: "The regions {names} are empty
   (empty_region): no stain vector can be estimated from them, so nothing is converted. Label at
   least one pixel of each stain." (`{names}` a Python list, for example `['psr']`). It returns a
-  read-only mapping stain name -> three floats, as before.
+  read-only mapping stain name -> three floats.
 - `white_from_region(pixels, *, axes, region)`: the per-channel median over a background region
   (`!= 0`, checked by `check_region`, §3.5). A region `check_region` refuses, or a median of 0 or
   255 (dark or saturated, so the true white is unknown), is refused; an empty region is refused
   with "The background region is empty (empty_region): no white can be estimated from it, so
   nothing is converted. Choose a region with at least one pixel, or declare the white
-  explicitly." It returns three floats, as before. The two helpers refuse an undefined estimate
+  explicitly." It returns three floats. The two helpers refuse an undefined estimate
   rather than return it because `to_scalar` reads an absent `white` as "not given" for the
   `luminance` preset: an absent value passed on would change the conversion silently.
 
-**Default stain vectors** (N69, owner decision of 13 November 2026). Where published values
+**Default stain vectors** (N69). Where published values
 exist, a `custom_od` preset carries them as read-only data (`default_stain_vectors`,
 `default_stain_vectors_citation`); they are used when `stain_vectors` is not given, and a
 given `stain_vectors` (for example from `stain_vectors_from_regions`) overrides them. They are
@@ -807,7 +650,7 @@ preprocessing, not taken from this exclusion map. User vectors for `trichrome_cu
 
 **Declared white for the colour projections** (N69). `luminance_inverted`, `lab_a`,
 `psr_polarized` and `trichrome_green` accept an optional `white` (three finite values in
-`(0, 255]`, checked as for `custom_od`). When given, the RGB is rescaled per channel before the
+`[1, 255]`, checked as for `custom_od`). When given, the RGB is rescaled per channel before the
 scikit-image call to `clip(rint(I * 255 / white), 0, 255)` as `uint8`, computed in float64 in
 that order; `rint` rounds half to even, and a value above 255 after rounding (brighter than the
 white by more than half a grey level) is set to 255. Re-quantising to `uint8` keeps scikit-image's
@@ -843,12 +686,12 @@ root; import `morphobricks_normalization.stain`.
 
 ### 3.5 Regions and the resolver-version refusal (MorphoBricks-Spec ADR 0005)
 
-MorphoBricks-Spec [ADR 0005](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0005-binary-masks.md)
+[ADR 0005](https://github.com/CellMigrationLab/MorphoBricks-Spec/blob/main/docs/adr/0005-binary-masks.md)
 ("one policy for binary masks", BM3, BM7, BM8, BM10; plan N70) puts the one region checker of
-every brick and one shared refusal here, because normalization is the one package every brick can
-import (NumPy only, nothing of preprocessing). The texts below are the ADR's, verbatim; each
-message is written only by its constructor (a source-scan test checks it). Neither module is
-re-exported from the package root: import `morphobricks_normalization.regions` and
+every brick and one shared refusal here, because every brick can import normalization without
+importing preprocessing. The texts below are the ADR's, verbatim; each message is written only
+by its constructor (a source-scan test checks it). Neither module is re-exported from the
+package root: import `morphobricks_normalization.regions` and
 `morphobricks_normalization.contracts`.
 
 **Region checker.** A mask used as a region is `mask != 0`, whatever its representation
@@ -882,27 +725,24 @@ undefined estimate.
 - `optical_density.region_white(rgb, region) -> RegionEstimate`: `check_region` first (its
   refusals stand); an empty region gives `RegionEstimate(None, "empty_region")` with no exception
   and no NumPy warning (the median of no pixel is not taken); a non-empty region gives the median
-  R, G, B, **bitwise equal** to v0.6.1's tuple. The dark or saturated median (0 or 255) is still
+  R, G, B. The dark or saturated median (0 or 255) is still
   refused with its `ValueError`: a non-empty region whose white is unknowable is not an empty one.
 - `optical_density.region_vectors(rgb, white, regions) -> Mapping[str, RegionEstimate]`
   (read-only, in the order of `regions`): each region is checked by `check_region`; an empty one
   gives `RegionEstimate(None, "empty_region")` before any optical density is averaged over it; a
-  non-empty one gives v0.6.1's unit vector, bitwise equal, and keeps its refusals (a pixel with a
-  channel at 0, a mean OD below `MIN_REGION_OD`). An empty or non-mapping `regions` stays a
+  non-empty one gives the unit vector of §3.4, or is refused (a pixel with a channel at 0, a mean
+  OD below `MIN_REGION_OD`). An empty or non-mapping `regions` stays a
   `TypeError`.
 - Callers never fit or convert with an undefined estimate: the `stain` helpers refuse it (§3.4).
   A brick that estimates per plane inside a run records the dependent features undefined with
   `empty_region` and the plane still runs; the undefined estimate is never passed to a fit, a
   conversion or a pooled estimate.
 
-The values of every non-empty region are frozen against v0.6.1 (commit `b8aa65b`) in
-`tests/data/region_v061_parity.json` (recorded by `tests/region_parity_cases.py`): whites bitwise;
-stain vectors bitwise against the v0.6.1 code on the same machine, and within 4 ulps of the
-recorded values on other CPUs (`log10` may differ in its last bits between SIMD builds).
+`tests/data/region_v061_parity.json` freezes the values of non-empty regions: whites bitwise,
+stain vectors within 4 ulps (`log10` may differ in its last bits between CPUs).
 
-**Resolver-version refusal.** Every consumer of preprocessing's `resolve_request` (CellPatcher,
-MorphoRelate, fiberfeatures, MorphoFeature) holds `SUPPORTED_RESOLVER_VERSIONS` (`{3}` in this
-wave) and checks `provenance.resolver_version` against it right after `resolve_request` returns,
+**Resolver-version refusal.** Every consumer of preprocessing's `resolve_request` holds its own
+`SUPPORTED_RESOLVER_VERSIONS` and checks `provenance.resolver_version` against it right after `resolve_request` returns,
 before any pixel read, output, record or cache reuse; never as "at least". The error is built by
 `contracts.refuse_resolver_version(found, supported) -> ResolverVersionError` (a `ValueError` with
 `code = "RESOLVER_VERSION_UNSUPPORTED"`, `found` and `supported`), the only constructor of that
@@ -910,15 +750,14 @@ code. It returns the error and does not raise it; the consumer raises it, or its
 the code and message copied verbatim. Message: `RESOLVER_VERSION_UNSUPPORTED: the installed
 morphobricks-preprocessing resolver has contract version {found}; this consumer supports exactly
 {supported}. Install the morphobricks-preprocessing release it pins; nothing was read or
-written.` with `{supported}` the sorted list without repeats (`[3]`). An empty `supported`, or
+written.` with `{supported}` the sorted list without repeats (for example `[3]`). An empty `supported`, or
 one holding anything but integers, is a programming error (`ValueError` without a code).
 
 ### 3.6 Stable optical-density helpers for other bricks
 
 Three functions of the `custom_od` path (§3.4) are **stable public API** that other bricks may
 call directly: preprocessing's H&E tissue-mask helper computes its per-channel optical density
-with them (morphobricks-preprocessing `docs/design/he-tissue-mask.md`, owner decision Q5,
-prerequisite P2). They are the functions `stain.py` itself calls, so a consumer and the presets
+with them ([its design](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/developer/design/he-tissue-mask.md)). They are the functions `stain.py` itself calls, so a consumer and the presets
 share one implementation; a consumer never reimplements the floor, the white check or the axis
 handling.
 
@@ -941,7 +780,7 @@ return types, dtypes and shapes, the formula and floor, and the refusals below (
 and the checks and their order) are part of this contract. Changing any of them follows the rules
 at the top of this document (the owner's approval and an entry in plan §12) and ships in a release
 whose CHANGELOG entry marks it **Breaking** with migration notes; before 1.0 such a release raises
-the minor version (as v0.5.0 and v0.7.0 did). Consumers pin the release they were tested with.
+the minor version. Consumers pin the release they were tested with.
 None of the three refusals has a `code` attribute or a message constant: unlike §3.5, these are
 programming-error refusals, so consumers match on the exception type and never parse the text. The
 texts are quoted below so callers know what their users see; they change only with a CHANGELOG
@@ -1011,7 +850,7 @@ float]`** returns a **pair** `(od, floored_fraction)`, never the array alone; ca
 ### 3.7 Brightness of a time series (`time_series.py`, plan N72)
 
 Functions for methods that assume constant brightness across time (optical flow, for
-example), moved from the OpticalFlow3D Profiler. Time is the **first axis** of
+example). Time is the **first axis** of
 every array; the other axes (`ZYX`, `YX`) are pooled. Integer and floating-point pixels are
 accepted; a non-finite pixel, an array without a time axis or pixels, or a non-numeric type is
 refused with `TimeSeriesError` (a `ValueError`) naming the problem. The input is never
@@ -1030,10 +869,10 @@ matched = match_histograms(stack, reference)
 | `brightness_trend` | `slope / means[reference]`, the least-squares slope of the means against the time index `0..T-1` (`numpy.polyfit`, degree 1), divided by the reference mean. NaN when the reference mean is not above 0 or `T = 1`. A check: it changes nothing. |
 | `equalise_brightness` | `stack[t] * factor[t]` in float64 with `factor[t] = means[reference] / means[t]` (the reference's factor is exactly 1): Fiji Bleach Correction's "Simple Ratio" without a background. Returns the scaled series and the factors. Refuses a time point whose mean is not above 0, a factor float64 cannot hold (infinite, or a positive ratio rounded to 0, which would erase the time point) and a scaled value that is not finite (float64 overflow), naming them; finiteness is checked one time point at a time. A constant camera offset is scaled too. |
 | `match_histograms` | For every `t` but the reference, `p' = interp(F_t(p), F_ref, v_ref)`: `F_t` the empirical cumulative distribution of time point `t` at each of its distinct values, `v_ref` the reference's distinct values and `F_ref` their cumulative distribution, with NumPy's linear interpolation: Fiji Bleach Correction's "Histogram Matching". Float64; the reference time point is returned unchanged. Monotonic, non-linear. |
-| `reference` | A whole-number index `0 <= reference < T` (a boolean or a float is refused, never converted). The caller chooses it; the profiler uses the central frame of each optical-flow window. |
+| `reference` | A whole-number index `0 <= reference < T` (a boolean or a float is refused, never converted). The caller chooses it. |
 
 These are opt-in corrections: no function here is called by `fit`, `apply` or any other
-method, and no file format or column changes.
+method.
 
 ## 4. Scopes, groups and weights
 
@@ -1046,15 +885,12 @@ method, and no file format or column changes.
 | `plane` | One plane: one Z and one T of one image (one row of `plane_histograms.parquet`, or a plane's own pixels) | `plane_id` | `<source_relative_path>::z=<z>,t=<t>` |
 | `patch` | The patch's own pixels | calling brick's patch identifier | `<source_relative_path>::<patch id>` |
 
-The scope words are those every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011, owner
-decision of 29 November 2026; plan N73): `biological_repeat | fov | plane | patch`, default
-`biological_repeat`. `fov` was called `image` before v0.9.0; the word `image` is refused
-(owner, 26 December 2026).
+The scope words are those every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011; N73):
+`biological_repeat | fov | plane | patch`, default `biological_repeat`. The old word `image`
+(for `fov`) is refused.
 At the `plane` scope `per_time_point` is reset to `false`: a plane is one time point already.
 
-- There is no experiment, condition or technical-repeat scope (N29). `PlaneRecord.group_key`
-  and `group_records` keep their existing behaviour (§1.1); the scopes above use the new
-  `group_key` function.
+- There is no experiment, condition or technical-repeat scope (N29).
 - Every pooled plane of the group is used, including planes the calling brick does not
   normalize (for example Z slices without cells).
 
@@ -1063,7 +899,7 @@ At the `plane` scope `per_time_point` is reset to `false`: a plane is one time p
 - **Default:** the repeat group of a row is its `biological_repeat` label. Rows of different
   conditions with the same label are one group.
 - **Pairing:** `repeat_groups` maps `(condition, biological_repeat)` to a label chosen in the
-  preprocessing brick (`experiment_design.csv`, follow-up P3). Every `(condition,
+  preprocessing brick (`experiment_design.csv`). Every `(condition,
   biological_repeat)` of the statistics must be in the mapping when one is given; a missing
   one is an error (§9.1). Its labels are non-empty text, and a repeat group holds at most
   one biological repeat of each condition: two repeats of one condition mapped to the same
@@ -1089,14 +925,13 @@ exactly (#128): the weight `reference / n_c` of condition `c` is `k_c · s` with
 cumulative weights are integer sums (int64, or Python integers past `2**63 − 1`) and a cumulative
 weight exactly at `q/100` of the total is never rounded past it. The rank is §1.2.3's
 `max(1, ceil(q · T / 100))` of the integer total `T = Σ k_c · n_c`, in exact integer arithmetic
-with `q` the declared decimal, at every total (ChatGPT bt B2; before, float64's `(7/100)·100` gave
-rank 8 for a total of 100). The linear rule's positions are `k`-sums times `s`;
+with `q` the declared decimal, at every total. The linear rule's positions are `k`-sums times `s`;
 `h = (W − 1)·q/100` is NumPy's float64 product when `W` is a whole number up to `2**53`, the exact
 product with the declared decimal `q` otherwise, with `h − floor(h)` rounded once. With float
 weights, the first value whose float64 cumulative weight reaches `q/100` of the float64 total,
 compared exactly. With
 equal pixel counts every `k_c` is 1, so these are the numbers of `pixels` exactly. The mean and
-standard deviation keep the float64 weights `reference / n_c` (their bits are unchanged).
+standard deviation keep the float64 weights `reference / n_c`.
 
 Minimum and maximum do not depend on the weights. At the `fov`, `plane` and `patch` scopes, and in a
 group with a single condition, both options give identical parameters. `normalization_exact`
@@ -1116,8 +951,7 @@ keeps its meaning (§1.2.4): weights do not make a histogram inexact.
 | None (pixels only) | `fov`, `plane` and `patch`, computed from the image's, plane's or patch's own pixels |
 
 FOV- and plane-scope parameters from pixels equal those from the file whenever the histograms are
-exact. Which scopes a calling brick offers without the file is the calling brick's choice
-(CellPatcher keeps its current behaviour, N29).
+exact. Which scopes a calling brick offers without the file is the calling brick's choice.
 
 ---
 
@@ -1152,25 +986,21 @@ Every MorphoBricks table with values per channel puts the channels in columns, n
   with `position_id`, `image_file`, `z`, `t`, `condition`, `biological_repeat`,
   `technical_repeat`, `source_relative_path`, `plane_id`, in this order. Labels are always
   read as text.
-- **Per-channel columns** follow CellProfiler's naming (N42, channel token amended by ADR 0003
-  HV2): `<Category>_<Feature>_<ID>`, with an optional `_<parameter>` after the channel, e.g.
+- **Per-channel columns** follow CellProfiler's naming (N42, N62): `<Category>_<Feature>_<ID>`, with an optional `_<parameter>` after the channel, e.g.
   `Intensity_MinIntensity_DNA` or `Histogram_Bins_PAX_488`. The channel token is the
   **canonical channel ID** from the experiment description, never the C index. Category and
   feature are CamelCase without `_`, but an ID may contain `_`, so names are **not** split on
   `_`: a reader takes the table's IDs from the parameter-less feature
   `Histogram_ValidPixelCount_<ID>` and checks the whole header against the layout it implies.
-  Since schema version 6 (ADR 0008 PQ2) no column carries a bin index: the per-bin columns
-  `Histogram_Count_<ID>_<NNNNN>` of versions 3 to 5 are replaced by two list columns per
-  channel.
-- Columns are grouped by channel, the channel IDs of the experiment in sorted order (Python
-  string order, code point by code point: `ACTIN` < `DNA` < `PAX_488` < `actin`; HV1 says
-  "sorted" and this is the order chosen, the same on every platform and locale).
+  No column carries a bin index (ADR 0008 PQ2).
+- Columns are grouped by channel, the channel IDs of the experiment in sorted order (code point
+  order: `ACTIN` < `DNA` < `PAX_488` < `actin`, the same on every platform and locale).
 - **Which IDs.** The experiment's channel IDs are the **declared** channels of the confirmed
   description (the keys of its `[channels]` table, experiment-v1 §4.3), including a declared
   channel no imaging unit lists (it is blank in every row, `v22`). They are never
   `used_ids.channels` (§4.9), which also keeps retired IDs no image can have. The calling
   brick passes this list; the library cannot tell the two apart and takes the list it is given.
-- Rows may have different channels (N43 replaced by per-row presence, HV1): a channel a row
+- Rows may have different channels: a channel a row
   does not have is blank there, never zero.
 
 Common format of the text tables (the summary rows of §7.1 and the parameter columns of §8.1,
@@ -1188,10 +1018,9 @@ and pinned) are its conformance cases.
 
 One Parquet file, one row per XYC plane: every channel of one image at one Z and T position (an
 RGB plane is one row with channels R, G, B), with each channel's histogram of §1.2.2. The row
-count is the plane count (N41). The bins and their meaning are those of version 5 (exact bins by
-default, `dtypes.default_bin_count`); only the storage changed: each measured channel stores the
-indices of its non-zero bins and their counts in two list columns, and the table has
-**16 + 13 × (number of channel IDs)** columns whatever the bin count (PQ1, PQ2).
+count is the plane count (N41). The bins are exact by default (`dtypes.default_bin_count`); each
+measured channel stores the indices of its non-zero bins and their counts in two list columns,
+and the table has **16 + 13 × (number of channel IDs)** columns whatever the bin count (PQ1, PQ2).
 
 **Plane columns**, in this order, then the presence column:
 
@@ -1218,7 +1047,7 @@ description, so every parallel shard has the same columns), in sorted order, in 
 
 | Column | Type | Meaning |
 |---|---|---|
-| `Intensity_MinIntensity_<ID>`, `Intensity_MaxIntensity_<ID>` | `string` | Exact finite extrema of the channel, as version 5's text: a decimal integer for an integer dtype (no sign but `-`, no leading zero, never `-0`), the shortest round-trip `repr` of the float64 value for a float dtype, `0.0` for a zero of either sign. Null when the channel has no valid pixel. Text keeps 64-bit integers above 2^53 exact. |
+| `Intensity_MinIntensity_<ID>`, `Intensity_MaxIntensity_<ID>` | `string` | Exact finite extrema of the channel, as text: a decimal integer for an integer dtype (no sign but `-`, no leading zero, never `-0`), the shortest round-trip `repr` of the float64 value for a float dtype, `0.0` for a zero of either sign. Null when the channel has no valid pixel. Text keeps 64-bit integers above 2^53 exact. |
 | `Histogram_ValidPixelCount_<ID>` | `int64` | Finite pixels: the counts plus the underflow and overflow counts. |
 | `Histogram_BinningMin_<ID>`, `Histogram_BinningMax_<ID>` | `string` | Range the channel's bins cover: its extrema, or its robust limits (§1.4); the same text rule; null without a valid pixel. |
 | `Histogram_UnderflowCount_<ID>`, `Histogram_UnderflowMean_<ID>`, `Histogram_UnderflowStd_<ID>` | `int64`, `double`, `double` | Pixels below `Histogram_BinningMin_<ID>`: their count, their mean and their population standard deviation (§1.4, N65); `0`, `0.0`, `0.0` with the min-max range. Finite, `0.0` never `-0.0`. |
@@ -1264,8 +1093,8 @@ as many as `channel_count`; `plane_id` unique; one channel list per image; chann
 the Token rule; absent channels all null and present ones never null; tail means and standard
 deviations finite and never `-0.0`; limits in the text rule; two lists of equal length without
 null elements, indices strictly increasing in `[0, bin_count)`, counts above 0 summing to valid −
-underflow − overflow. Then each row is rebuilt as version 5's `PlaneRecord` with one dense
-`PlaneHistogram` per present channel, which checks every invariant of §1.2.2 as before (valid ≤
+underflow − overflow. Then each row is rebuilt as a `PlaneRecord` with one dense
+`PlaneHistogram` per present channel, which checks every invariant of §1.2.2 (valid ≤
 total, limits present and ordered, tails where and as their limits allow). The checks of the
 lists are made with NumPy on whole columns, without a loop over bins.
 
@@ -1286,7 +1115,7 @@ with such a value in any row, the message names the version, version 6 and the f
 There is no converter and no reader of an earlier layout (ADR 0002 AR10).
 
 The biological-repeat pairing, its confirmation and the controls are not part of this file;
-they are in the preprocessing brick's `experiment_design.csv` (follow-up P3).
+they are in the preprocessing brick's `experiment_design.csv`.
 
 ---
 
@@ -1324,8 +1153,7 @@ file (N50). The columns are the shared columns `source_relative_path`,
 `saturated_count(histogram, significant_bits=None)` (issue #120) is the number of saturated
 pixels of one integer plane's histogram: the pixels at or above `2**significant_bits - 1` (capped
 at the type's maximum) when the camera's significant bits are given (a 12-bit camera stored in
-uint16: 4095), else the pixels equal to the type's maximum, the definition of MorphoRelate's
-`raw_ranges.saturation_level` and `count_at_or_above` (MorphoRelate `a36958e`). The count is
+uint16: 4095), else the pixels equal to the type's maximum. The count is
 exact, or `None` when a bin, or a robust-range tail (§1.4), holds the level together with lower
 values; a plane whose maximum is below the level has 0. A float histogram is refused
 (`ValueError`: floating-point pixels have no saturation level), as are `significant_bits` that
@@ -1346,7 +1174,7 @@ attributes of `ImageSummary` that hold one value per channel. A channel without 
 has blank values and is not checked; `unchecked_channels(summaries)` returns one
 `channel_without_finite_pixels` warning per such image and channel (`Issue.channel` set), so
 that a calling brick can show that the channel was not checked rather than healthy. It is
-separate from `intensity_checks`, whose four warning codes are unchanged.
+separate from `intensity_checks`.
 
 ### 7.2 Checks
 
@@ -1356,35 +1184,34 @@ images that have it (by ID); an image without it is neither compared nor counted
 with the limits below (N51), stored by the calling brick with `to_dict()` and read back with
 `from_dict()`; None uses the defaults. A robust deviation is `MAD × 1.482602218505602` of the
 values compared with, around their median (`numpy.median`), and the standard deviation (`ddof=1`)
-of the same values where that MAD is 0 (the detector rule below; issue #22, owner decision of 6
-December 2026). Where every value compared with is exactly the same, the robust deviation is 0,
-tested before any median or spread arithmetic (L39, ChatGPT bt B1): NumPy's standard deviation of
+of the same values where that MAD is 0 (issue #22, owner decision). Where every value compared with is exactly the same, the robust deviation is 0,
+tested before any median or spread arithmetic (L39): NumPy's standard deviation of
 0.1 repeated 3, 6 or 7 times is about 1.5e-17 (its mean rounds), a scale that would judge
 rounding, and `np.median` of an even number of 1e308 is `inf`. Then no scale is invented: the
 comparison is said not assessable (below), never skipped in silence and never fired. The median,
 the MAD and the standard deviation of values not all equal are computed so that a finite result
-is never rounded to 0 or `inf` (ChatGPT bt B1, `stable_spread.py`): the median and MAD of finite
+is never rounded to 0 or `inf`: the median and MAD of finite
 values whose float64 sums overflow are those of the values divided by 4 (exact), times 4, and the
 standard deviation is NumPy's of the values scaled by the power of two that brings the largest
 into `[0.5, 1)`, scaled back (so the SD of fifteen 0 and one 1e-200 is 2.5e-201, not 0). Where
 NumPy's own computation neither underflows nor overflows these are its bits exactly. A robust
 deviation past the float64 range (or NaN) is said not assessable for the whole comparison
 (overflow, L39); a difference from the median past float64 makes only that image not
-assessable, and the others are judged (ChatGPT bt B1). A distance that is only the ratio of a
+assessable, and the others are judged. A distance that is only the ratio of a
 finite difference to a finite deviation above 0, and overflows to `inf`, is beyond any limit
 and is flagged, as it always was. Where the robust deviation of values not all equal is
 below the smallest normal float64 (2**-1022) — decided by its exact value where float64's lies in
 `[2**-1022, 2**-1021)`, since the rounding of the median, the MAD, the product or the SD can carry
-an exact deviation just below 2**-1022 up to it (ChatGPT ca B2) — where float64 holds it with fewer
+an exact deviation just below 2**-1022 up to it — where float64 holds it with fewer
 significant bits or rounds it to 0, or where float64's MAD of 0 is only rounding (a non-zero absolute deviation
 below 2**-1021, as in `[-0.0, -0.0, -2**-1074, 1e-300]`), the comparison is judged exactly in rational arithmetic: the exact median, the
 exact MAD times the float64 constant 1.482602218505602, or where that is 0 the exact SD (the
 squared distance compared with the limit squared times the variance). It is never "zero spread"
-and never said not assessable (ChatGPT bz B1); the message gives the distance and the deviation
+and never said not assessable; the message gives the distance and the deviation
 rounded. A deviation or gap past float64's range is still said not assessable (overflow), above.
 A repeat's mean of finite image medians whose float64 sum overflows is their exact sum divided by
 their count, rounded once to float64, so it is finite and a representable mean is never rounded
-to 0 (ChatGPT ca B1); where NumPy's mean is finite it is NumPy's mean. Where NumPy's median, MAD and SD are finite and do not
+to 0; where NumPy's mean is finite it is NumPy's mean. Where NumPy's median, MAD and SD are finite and do not
 underflow (in intermediates or the result), the outlier check is bit for bit what it was, except where a difference of two finite
 values itself passes float64 (which is said, not judged). A
 repeat's images whose medians are all exactly equal give the repeat that value exactly, not their
@@ -1398,8 +1225,7 @@ rounded mean (`np.mean([0.1] * 3)` is `0.10000000000000002`; L39).
 | `no_intensity_spread` | `p_low == p_high` in a channel: the image cannot be normalized at the fov scope with a percentile method | — |
 
 A check that cannot be made is said so, as an `Issue` of severity `"info"` after every warning,
-never left silent, so that no warning is not read as a check passed (owner decision of 6 December
-2026):
+never left silent, so that no warning is not read as a check passed (owner decision):
 
 | Code | Said when | Where |
 |---|---|---|
@@ -1408,27 +1234,25 @@ never left silent, so that no warning is not read as a check passed (owner decis
 | `saturation_not_assessable` | An integer image's `saturated_fraction` is blank because the type's maximum shares a bin (or a robust-range tail, §1.4) with lower values (issue #112); exact histograms (one bin per value) make it assessable. Float images have no saturation level (saturation is undefined for floats) and get no note; a channel without finite pixels is named by `unchecked_channels` instead | One per image and channel |
 
 The repeat check compares the biological repeats of one condition with each other (owner decision
-of 15 December 2026; it replaces the rule of 6 December 2026, issue #21, which mirrored
-MorphoCoverage's). The biological repeat is the unit: a repeat of 50 images weighs as much as a
+of 15 December 2026). The biological repeat is the unit: a repeat of 50 images weighs as much as a
 repeat of one, and the images of one repeat are never counted as repeats. Most experiments have
 two or three repeats, too few to estimate how much repeats vary, so no spread is estimated: the
-brightest repeat is divided by the dimmest. The earlier rule (more than 3 robust deviations from
-the repeats' median) needed 4 repeats; on normal values without any shift it flagged at least one
-repeat in 22 % of sets of 4, and would have in 33 % of sets of 3.
+brightest repeat is divided by the dimmest. (A limit of 3 robust
+deviations from the repeats' median, on normal values without any shift, flags at least one
+repeat in 22 % of sets of 4 and 33 % of sets of 3.)
 
 - A ratio that equals the limit is reported, also when rounding puts it just below (relative
   difference up to 1e-12). Repeats with exactly equal values (ratio 1.0) are never reported,
-  whatever the limit above 1, so a `repeat_intensity_shift` always names two different repeats
-  (review fl B1).
+  whatever the limit above 1, so a `repeat_intensity_shift` always names two different repeats.
 - A repeat's value does not depend on the order of its images or of the summaries: its images'
   values are averaged in ascending order (`np.mean`, exact where that sum overflows), equal values
   give that value (+0.0 where 0.0 and -0.0 meet), and a NaN value among them gives the repeat
   NaN, which has no order: the repeat has no ratio and is said `repeat_shift_not_assessable`
-  (overflow), as for a value past float64 (review fl B2).
+  (overflow), as for a value past float64.
 - Known limitation: means and ratios are computed in float64, also for subnormal values (below
   2**-1022, where float64 holds fewer significant bits). There a mean or a ratio can be further
   from the exact one than 1e-12, so a ratio at the limit can fall either side; exact arithmetic is
-  not attempted (review fl B3).
+  not attempted.
 - `p_high` is compared as well as `median`: for a stain that covers less than half of an image,
   such as nuclei, the median is background and cannot show a change of the stain.
 - The values hold the camera's offset and the background, so a ratio is lower than the stain's
@@ -1464,11 +1288,10 @@ written (N23); the settings are written once in the calling brick's run configur
 | `normalization_scope` | text | `biological_repeat`, `fov`, `plane` or `patch`; the old word `image` is refused (§4.1) |
 | `normalization_group` | text | §4.1 group text; blank for no group. The empty text is refused by `Parameters` and `fit` (#129): it would be written blank and read back as no group |
 | `normalization_exact` | `true`/`false` | `true` exactly when every pooled histogram has `max_representative_error == 0` (§1.2.4), at every scope |
-| `normalization_parameters_version` | integer | `2`: the version of these columns. Version 1, the `Normalization_Offset_C<i>` columns of normalization 0.4 and earlier, had no such column; `from_columns` refuses a row without it or of another version and asks to fit again (no conversion, ADR 0002 AR10). Read as text or as the number a table reader gives (`2`, `2.0`). |
+| `normalization_parameters_version` | integer | `2`: the version of these columns. `from_columns` refuses a row without it or of another version and asks to fit again (no conversion, ADR 0002 AR10). Read as text or as the number a table reader gives (`2`, `2.0`). |
 | `Normalization_Offset_<ID>`, `Normalization_Scale_<ID>` | number or blank | One pair per canonical channel ID (§6.1, N41; token by HV2), grouped by channel in sorted ID order. A row whose patch holds only some channels, or whose image lacks a channel of the experiment, fills the pairs of its channels and leaves the others blank. For `rgb`, the shared value in R, G and B. |
 
-**Channel order.** Every table with per-channel columns orders them by sorted channel ID (HV1's
-rule for `plane_histograms.csv`, which HV2 extends to all per-channel tables), and
+**Channel order.** Every table with per-channel columns orders them by sorted channel ID, and
 `Parameters.channels`, `offset` and `scale` follow the same order. For `rgb` that is `B`, `G`,
 `R`, while a plane's `channels` cell, an RGB pixel array and `apply(..., channels=)` use the
 source order `R`, `G`, `B` (experiment-v1 §4.4b). Every lookup is by ID, so the order never
@@ -1479,10 +1302,9 @@ selects a channel; one rule for every table was chosen over an RGB exception.
 - Numbers at full precision (Python `repr` of the float), read back unchanged; `-0.0` is
   written as `0.0` (N71, #105).
 - `from_columns` reads only the `Normalization_Offset_<ID>` and `Normalization_Scale_<ID>`
-  columns (N47, token by HV2), taking every `<ID>` that follows the Token rule, once
-  `normalization_parameters_version` is `2`. A column of the version-4 naming,
-  `Normalization_Offset_C0`, is indistinguishable from the ID `C0` (a legal Token); the version
-  column tells them apart, so an old row is refused, never read as channel `C0`.
+  columns (N47, N62), taking every `<ID>` that follows the Token rule, once
+  `normalization_parameters_version` is `2`; `C0` is a legal ID, so only the version column tells
+  an old channel-index row apart.
 - A blank cell is empty text, `None`, or a float NaN: Python's or NumPy's (`np.float32('nan')`,
   #129).
 - Column order within a file is the calling brick's; readers select columns by name.
@@ -1517,15 +1339,15 @@ partial_channels = "refuse"
 | `method` | `percentile` |
 | `percentile` | `[1.0, 99.8]` |
 | `consistency` | 1.482602218505602 (`robust_zscore` only) |
-| `scope` | `biological_repeat` (`fov` was called `image` before v0.9.0; that word is refused) |
+| `scope` | `biological_repeat` |
 | `pooling` | `pixels` (`biological_repeat` only) |
 | `per_time_point` | `false` (reset at the `plane` scope) |
 | `partial_channels` | `refuse`: a fit of a group in which only some planes have a channel is refused (`ChannelScopeIncompleteError`, the Spec's `A_SCOPE_INCOMPLETE`). `planes_with_channel`: the user selects, for each such channel, the planes that have it; written only when chosen, so the choice is recorded with the run. Fluorescence only (reset for `rgb`). |
 
 A key that does not apply to the method or scope is written at its default (it is reset to its
 default by `NormalizationSettings`, so settings that normalize the same way compare equal).
-`load_settings` refuses the flat dictionary `to_dict()` wrote in v0.8.0 and earlier (keys at
-the top level), saying to write the keys in a `[common]` section without `library_version` and
+`load_settings` refuses a flat dictionary (keys at the top level, as v0.8.0 and earlier wrote),
+saying to write the keys in a `[common]` section without `library_version` and
 to add `scope = "fov"` if it names no scope, the default when it was written. With `biological_repeat`, the
 calling brick also records which `experiment_design.csv` it used (name and SHA-256), and the
 statistics file's name, `schema_version` and SHA-256. Raw patches are normalized on load from
@@ -1545,25 +1367,12 @@ use reset), and `clip` is None unless given, then checked by the clip rule of `P
 a key of the calling brick's own (`patch_region`) is removed by the caller first. Nothing else is
 decided by the calling brick; `settings.method_name` is the written method name.
 
-The divergences of the three hand-written copies it resolves (the audit of issue #118 read
-CellPatcher `eed15cd`, MorphoEmbed `a996560` and MorphoFeature `863f62e`; this table was checked
-against CellPatcher `67909b2`, MorphoEmbed `21e456f` and MorphoFeature `3b5853a`):
-
-| Question | CellPatcher | MorphoEmbed | MorphoFeature | Resolved here |
-|---|---|---|---|---|
-| Default scope | `image` at `eed15cd` (issue #118), `biological_repeat` at `67909b2` | `biological_repeat` | `biological_repeat` | `biological_repeat` (`defaults.toml`); `image` refused |
-| Default clip | none | `[0, 1]` for `percentile` and `minmax`, none for the z-scores | the same as MorphoEmbed | none for every method (N19): a clip is the user's recorded choice; a brick that wants `[0, 1]` requests it |
-| A z-score clip with `low >= 0` | accepted | refused | accepted | accepted (two finite numbers, `low < high`) |
-| Default percentiles | `DEFAULT_PERCENTILE` | its own copy `(1.0, 99.8)` | its own `DEFAULT_LOW`, `DEFAULT_HIGH` or the provider's declared values | `(1.0, 99.8)`, `ranges.DEFAULT_PERCENTILE` (a provider's own declared default is the provider's request value) |
-| Key of the percentiles | `percentile` | `percentiles` | `percentiles` | either, once |
-| Percentiles with another method | checked, then reset by `NormalizationSettings` | refused | checked, unused | reset, as `NormalizationSettings` does |
-| Unknown key | refused by the config | refused | ignored | refused |
-| Methods, scopes, pooling weights, `partial_channels` | copied lists | copied lists | copied lists | `NormalizationSettings`' own |
-| Method display name | the brick's | `percentile {low:g}-{high:g}` | the brick's | `settings.method_name` (exact percentiles, §3.1) |
+Three of its rules: there is no default clip for any method (N19), so a brick that wants
+`[0, 1]` requests it, and the choice is recorded; a z-score clip with `low >= 0` is accepted; and
+percentiles given with another method are checked, then reset.
 
 A number given as a boolean or as text that `float()` reads (`True`, `"99"`) is accepted as
-`NormalizationSettings` accepts it today, where the copies refused it; tightening that is a
-change of `NormalizationSettings` for the owner, not of the resolver.
+`NormalizationSettings` accepts it.
 
 ---
 
@@ -1614,12 +1423,10 @@ Raised as exceptions before any pixel is normalized; the calling brick blocks th
 | An empty region given to `white_from_region` or `stain_vectors_from_regions` (§3.4) | `ValueError` | The fixed `empty_region` messages of §3.4 (`region_white` and `region_vectors` return `RegionEstimate(None, "empty_region")` instead) |
 | A resolver contract version a consumer does not support (built by `refuse_resolver_version`, raised by the consumer; §3.5) | `ResolverVersionError` (a `ValueError`; `code` `RESOLVER_VERSION_UNSUPPORTED`) | The fixed message of §3.5 |
 
-Tables of schema versions 1 to 5 are recognised by the `schema_version` value alone and refused
-with the message above; no reader or converter of their layouts exists (the owner's ruling of
-10 November 2026; ADR 0003 HV4 for version 4; ADR 0008 PQ7 for version 5, confirmed on
-1 December 2026 as an explicit exception to owner decision 4). A CSV is read only as far as its
-header and first row; a CSV without that value (a header with no rows, or another version) is
-refused as "not a Parquet file", without the pointed message.
+Tables of schema versions 1 to 5 are recognised by the `schema_version` value alone (ADR 0003
+HV4, ADR 0008 PQ7). A CSV is read only as far as its header and first row; a CSV without that
+value (a header with no rows, or another version) is refused as "not a Parquet file", without the
+pointed message.
 
 ### 9.2 Warnings
 
@@ -1637,9 +1444,3 @@ Returned as `Issue` objects; processing continues and the calling brick reports 
 | `image_outlier_not_assessable`, `repeat_shift_not_assessable`, `saturation_not_assessable` | Severity `"info"`: an intensity check that could not be made (§7.2) |
 | `channel_without_finite_pixels` | An image channel without finite pixels, which the intensity checks cannot check (§7.1, `unchecked_channels`) |
 | `narrow_histogram_range` | A channel's central range covers fewer than `min_central_bins` bins in some planes (§1.4); reported by the preprocessing brick only |
-
----
-
-## 10. Provisional values
-
-Values left to measurement (plan §13) are marked **Provisional** above: `min_images`.

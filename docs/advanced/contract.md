@@ -351,6 +351,21 @@ issues = range_check_issues([(plane_id, channel_id, check), ...])  # §1.4
 | `write_plane_histograms(records, path, *, channel_ids, failures=())`, `read_plane_histogram_table(path)`, `read_plane_histograms(path)`, `content_sha256(path)`, `read_with_content_sha256(path)` | §6.2. The table reader gives a `PlaneHistogramTable` (`channel_ids`, `records`), `read_plane_histograms` its records. |
 | `image_summaries`, `saturated_count`, `intensity_checks`, `compare_repeats` | §7. |
 
+Other public names, all imported from `morphobricks_normalization`:
+
+| Name | What it does |
+|---|---|
+| `min_max`, `z_score`, `robust_z_score` | The offset and scale of one pooled histogram, by minimum and maximum, mean and standard deviation, or median and MAD (§3.2). |
+| `pooled_statistics`, `PooledStatistics` | Pools a group of planes and returns its summary statistics. |
+| `WeightedHistogram` | Pooled histograms added with a weight each (§4.3). |
+| `rgb_percentile`, `apply_rgb` | StarDist's percentile normalization of RGB: the offset and scale, then their application in float32 (§3.3). |
+| `check_rgb` | Refuses images that are not three channels of an 8- or 16-bit integer type (§5). |
+| `check_channel_ids` | Returns channel IDs as a tuple, refusing a bad or repeated ID. |
+| `check_measurements` | Refuses a run with any failed channel measurement. |
+| `is_integer` | True for the supported integer pixel types. |
+| `SINGLE` | The label `"single"` of a missing experiment level. |
+| `OUTPUT_FILENAME`, `SCHEMA_VERSION` | The name of the statistics file, `plane_histograms.parquet`, and its schema version, 6 (§6.2). |
+
 The library never prints. Errors are raised as exceptions with plain-language messages;
 warnings are returned as `Issue` objects for the calling brick to report (§9).
 

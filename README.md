@@ -1,50 +1,17 @@
 # morphobricks-normalization
 
-The normalization brick of MorphoBricks: one importable Python library with the
-normalization methods for fluorescence and RGB microscopy images, the statistics those methods
-need, intensity checks on those statistics, and the file format that carries statistics
-between bricks.
+The normalization methods, statistics and intensity checks of MorphoBricks, as one Python library.
 
 ## What it does
 
-- **morphobricks-preprocessing** runs this library over a dataset to write
-  `plane_histograms.parquet` and to show the intensity checks in its notebook.
-- **CellPatcher** reads the statistics and normalizes patches with this library.
-
-The library has no widgets, notebooks or folder walking: it receives pixel arrays,
-statistics and settings, and returns statistics, parameters, warnings and normalized arrays.
-It never modifies source images. Image correction (flat-field, background, illumination) is
-out of scope for now.
-
-### Methods and scopes
-
-| Image type | Methods |
-|---|---|
-| Fluorescence | min-max, percentile range (default 1–99.8), z-score, robust z-score, each channel separately |
-| RGB | StarDist's percentile normalization (1–99.8), the three colour channels together |
-
-Time series (opt-in): the brightness trend of a time series, and its correction by mean
-equalisation or histogram matching against a reference time point (contract §3.7).
-
-| Scope | Parameters from |
-|---|---|
-| `biological_repeat` (default) | One biological repeat across all conditions, technical repeats merged |
-| `fov` | One field of view: all Z and T planes of one image |
-| `plane` | One Z and one T of one image |
-| `patch` | The patch's own pixels |
-
-These are the scope words every MorphoBricks brick shares (MorphoBricks-Spec ADR 0011).
+It fits and applies min-max, percentile, z-score and robust z-score normalization to fluorescence
+images, and StarDist's percentile normalization to RGB images. morphobricks-preprocessing and
+[CellPatcher](https://github.com/CellMigrationLab/CellPatcher) call it; source images are never modified.
 
 ## What can you use it for?
 
-Use it to make intensities comparable before a measurement depends on them: between the images
-of one biological repeat, between biological repeats prepared and imaged on different days, or
-within one image or patch. The scope decides which images share one rescaling: with the default
-`biological_repeat` scope, each biological repeat gets one rescaling, shared by its conditions,
-to reduce intensity differences between repeats; differences between those conditions are not
-rescaled away. The intensity checks point at images or repeats that may have been stained or
-acquired differently, and the time-series helpers measure, and on request correct, the
-brightness trend of a time-lapse.
+Use it to make intensities comparable before a measurement: one rescaling per biological repeat
+(shared by its conditions, so their differences stay), per field of view, per plane or per patch.
 
 ![Input, a whole JUMP field of view or CellPatcher patches; the four recipes (minmax, percentile, zscore, robust_zscore) as histograms of the same field; the four scopes (biological repeat, FOV, plane, patch) as groups of images that share one fit; and the output, offset and scale per repeat and the normalized field](docs/images/normalization_jump_repeats.png)
 
@@ -52,61 +19,37 @@ brightness trend of a time-lapse.
 
 ## Supported inputs
 
-- Pixel arrays of fluorescence images (each channel separately) or RGB images (three 8- or
-  16-bit colour channels together), in the supported pixel types (`dtypes`).
-- The statistics file `plane_histograms.parquet`, schema version 6, written by
-  morphobricks-preprocessing; tables of versions 1 to 5 (`plane_histograms.csv`) are refused
-  and recomputed by running preprocessing again.
-- Settings: a settings file (TOML or JSON), a mapping, or `NormalizationSettings`.
-- Optionally, region masks (`regions.check_region`) and stain options (`stain`, the
-  `histology` extra).
+Pixel arrays, or the `plane_histograms.parquet` of [morphobricks-preprocessing](https://github.com/CellMigrationLab/morphobricks-preprocessing).
 
 ## What you get
 
-- Statistics: per-plane histograms with a robust range and a range check, and pooled group
-  statistics.
-- Normalization parameters per group (`fit`), as the `normalization_*` and
-  `Normalization_*_<channel ID>` columns (`to_columns`), and normalized float arrays
-  (`apply`); the input is never modified.
-- Warnings and intensity checks, returned as `Issue` objects: processing continues and the
-  calling brick reports them.
+An offset and a scale per channel and group, normalized arrays, and warnings.
 
 ## Get started
 
-[Read the entry guide](docs/usage.md): it installs the package and fits normalization
-parameters from a preprocessing run's `plane_histograms.parquet` in Python. No user-facing
-notebook is available: the library is used from Python, by morphobricks-preprocessing and
-CellPatcher, and through MorphoFeature.
+```bash
+python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.13.0"
+```
+
+```python
+import numpy as np
+from morphobricks_normalization import NormalizationSettings, fit
+
+pixels = np.random.default_rng(0).normal(500, 50, (64, 64))  # one image of the channel DNA
+parameters = fit(pixels, NormalizationSettings(scope="fov"), channels=["DNA"])
+normalized = parameters.apply(pixels, channels=["DNA"])
+```
+
+[Read the entry guide](docs/usage.md) for the biological-repeat scope, settings and checks.
 
 ## Limitations
 
-- Pre-alpha: interfaces and file formats may still change between releases.
-- Image correction (flat-field, background, illumination) is out of scope for now.
-- The `biological_repeat` scope applies one rescaling per biological repeat, shared by its
-  conditions, to reduce intensity differences between repeats; it does not guarantee they vanish.
-  Use it only when the biological repeats were prepared and acquired under the same
-  circumstances, as confirmed in the preprocessing brick.
-- Intensity checks are warnings, not verdicts: they never change a result.
-- Values left to measurement are marked provisional in the contract (`min_images`).
+Pre-alpha: interfaces and file formats may change. Image correction (flat-field, background,
+illumination) is out of scope. Use the biological-repeat scope only for repeats prepared and
+acquired under the same circumstances.
 
 ## Documentation
 
-- [Entry guide](docs/usage.md): install, prepare your inputs, a first analysis, settings,
-  checks and troubleshooting.
-- [Advanced documentation](docs/advanced/README.md): the contract, the installation extras and
-  the status of each release.
-- [Developer documentation](docs/developer/README.md): the plan, the owner's decisions and the
-  archive.
-- Shared MorphoBricks documentation: not published yet.
-
-| Document | Content |
-|---|---|
-| [docs/developer/plan.md](docs/developer/plan.md) | Goals, milestones and the owner's decisions N1–N73 |
-| [docs/advanced/contract.md](docs/advanced/contract.md) | Rules other bricks rely on: methods, scopes and repeat groups, image types, the statistics file, intensity checks, parameter columns, validation |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes and migration notes |
-| [AGENTS.md](AGENTS.md) | Rules for anyone changing this repository |
-
-## Related repositories
-
-- [morphobricks-preprocessing](https://github.com/CellMigrationLab/morphobricks-preprocessing)
-- [CellPatcher](https://github.com/CellMigrationLab/CellPatcher)
+[Contract](docs/advanced/contract.md): every method, scope, file format, error and warning.
+[Decisions](docs/developer/plan.md), [CHANGELOG](CHANGELOG.md) and [AGENTS.md](AGENTS.md): for
+anyone changing this repository.

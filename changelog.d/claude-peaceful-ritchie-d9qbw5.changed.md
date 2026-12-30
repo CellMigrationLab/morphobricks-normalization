@@ -1,0 +1,1 @@
+- The documentation is shorter: one contract for the rules, one page for the owner's decisions, one entry guide. The installation, index and archive pages are gone; their content is in `docs/usage.md`, `AGENTS.md` and the contract.

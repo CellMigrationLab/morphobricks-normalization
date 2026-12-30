@@ -1,23 +1,19 @@
 # How to use morphobricks-normalization
 
-morphobricks-normalization computes normalization parameters from per-plane intensity
-statistics and applies them to pixel arrays. This guide installs the library, fits the
-parameters of every biological repeat from a preprocessing run's statistics file, and shows how
-to change the settings and check the result. Source images are never modified.
+This guide installs the library, fits the normalization parameters of every biological repeat
+from a preprocessing run's statistics file, applies them to an image, and shows how to change the
+settings and check the result. Every rule and function is in the [contract](advanced/contract.md).
 
 ## Before you start
 
-The library is a Python API: it has no widgets, notebooks, command line or folder walking. It
-receives pixel arrays, statistics and settings, and returns statistics, parameters, warnings
-and normalized arrays. morphobricks-preprocessing and CellPatcher call it for you; use it
-directly when you fit or apply parameters in your own Python code.
+The library is a Python API, without notebooks, command line or folder walking. It takes pixel
+arrays, statistics and settings, and returns statistics, parameters, warnings and new arrays;
+source images are never modified. morphobricks-preprocessing and CellPatcher call it for you: use
+it directly to fit or apply parameters in your own code.
 
-**What you need.**
-
-- Python 3.11 to 3.14, Git and an internet connection (the package is installed from GitHub,
-  not from a package index).
-- For the scope `biological_repeat`, the statistics file `plane_histograms.parquet` of a
-  preprocessing run. The scopes `fov`, `plane` and `patch` work from pixel arrays.
+You need Python 3.11 to 3.14, Git and an internet connection. The scope `biological_repeat` also
+needs the `plane_histograms.parquet` of a preprocessing run; the scopes `fov`, `plane` and `patch`
+work from pixel arrays.
 
 **What you decide.** The method, the scope and the pooling. The default scope,
 `biological_repeat`, applies one rescaling per biological repeat, shared by its conditions, to
@@ -27,43 +23,34 @@ same circumstances, as confirmed in the preprocessing brick.
 
 ## Installation
 
-Install into a new Python virtual environment:
+Install into a new Python virtual environment (the package is on GitHub, not on a package index):
 
 ```bash
 python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.13.0"
 ```
 
-The optional `histology` extra (scikit-image, for the stain presets) and the development
-install are on the [advanced installation page](advanced/installation.md).
+The stain presets that need scikit-image ([contract, section 3.4](advanced/contract.md#34-image-to-scalar-presets-stainpy-plan-n67-n68-n69)) come with the extra `histology`:
+
+```bash
+python -m pip install "morphobricks-normalization[histology] @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.13.0"
+```
 
 ## Prepare your inputs
 
-The statistics file is written by morphobricks-preprocessing: run it on your experiment, and
-give this library the `plane_histograms.parquet` of its output folder. How to prepare and run
-preprocessing is on its pages [Organise your data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/organise-your-data.md)
-and [Register your dataset](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/usage.md).
-No images yet? [Example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/example-data.md)
-gives 12 small public images and the code that makes a preprocessing run of them.
-The file must be schema version 6; a table of an older version (`plane_histograms.csv`, or a
-Parquet table of versions 1 to 5) is refused, not converted: run preprocessing again.
-
-Every rule of the file, the scopes, the repeat groups and the image types is in the
-[contract](advanced/contract.md).
-
-## Your first analysis
-
-Fit the parameters of each repeat group from the statistics file, with the percentile method and
-the pixels of all its planes pooled.
+Run morphobricks-preprocessing on your experiment
+([Organise your data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/organise-your-data.md),
+[Register your dataset](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/usage.md));
+its output folder holds `plane_histograms.parquet`. No images yet?
+[Example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/example-data.md)
+gives 12 small public images and the code that makes a run of them. A table of an older schema
+version is refused, not converted: run preprocessing again.
 
 **Which biological repeats belong together.** The scope `biological_repeat` fits one set of
-parameters per repeat group: the biological repeats of the different conditions that were
-prepared and imaged together, as you confirmed them in the preprocessing brick. Give that
-pairing as `repeat_groups`, which maps each `(condition, biological_repeat)` folder pair of the
-statistics file to its repeat group ([contract, section 4.2](advanced/contract.md#42-repeat-groups)).
-This library never reads the experiment design itself. With a preprocessing run, take the mapping
-and the statistics file from its output folder (here the one of the example data). `RunInputs`
-belongs to morphobricks-preprocessing, which the command above does not install. Skip this block,
-or install it first:
+parameters per repeat group: the biological repeats of the different conditions that were prepared
+and imaged together. `repeat_groups` maps each `(condition, biological_repeat)` folder pair to its
+group ([contract, section 4.2](advanced/contract.md#42-repeat-groups)). Take the pairing you
+confirmed in preprocessing from the run (here the one of the example data).
+`RunInputs` belongs to morphobricks-preprocessing, which this package does not install. Install it first:
 
 ```bash
 python -m pip install "morphobricks-preprocessing @ git+https://github.com/CellMigrationLab/morphobricks-preprocessing.git@v0.12.0"
@@ -77,14 +64,17 @@ repeat_groups = RunInputs.open(run).repeat_groups().groups
 statistics_file = f"{run}/plane_histograms.parquet"
 ```
 
-The next example works without it: the pairing and the file name are written out for an
-experiment with two conditions. For your own run, replace them with the lines above, and the group `A` and the channel `DNA` with your own (`repeat_01` and `DNA` in the example
-data). With `repeat_groups=None` the repeats are paired by folder name instead: rows of different
-conditions with the same `biological_repeat` folder name are one group. Use `None` only when
-matching folder names are the same biological repeat. Otherwise it
-splits repeats that belong together (`ctrl/rep1` and `treated/experiment_23` below) and joins
-repeats that do not (a `rep1` of each condition prepared on different days), and the parameters
-are fitted on the wrong pixels.
+With `repeat_groups=None` the repeats are paired by folder name. Use it only when matching folder
+names are the same biological repeat: otherwise it splits repeats that belong together (`ctrl/rep1`
+and `treated/experiment_23` below) and joins repeats that do not (a `rep1` of each condition
+prepared on different days), and the parameters are fitted on the wrong pixels.
+
+## Your first analysis
+
+Fit the parameters of each repeat group with the percentile method. Here the pairing and the file
+name are written out, so the example does not need preprocessing installed. For your own run, use
+the lines above, and replace the group `A` and the channel `DNA` with your own (`repeat_01` and
+`DNA` in the example data).
 
 <!-- usage: first-analysis -->
 ```python
@@ -117,24 +107,21 @@ pixels = np.full((64, 64), 1500, dtype=np.uint16)
 normalized = parameters["A"].apply(pixels, channels=["DNA"])
 ```
 
-`warnings` holds the settings' warnings (with this scope, `biological_repeat_scope`), and
-`group_warnings` those of the grouping: `repeat_missing_conditions` names a repeat group without
-images of every condition, often the sign of a pairing that does not match the statistics file.
-`parameters` keeps the parameters of every group by its name; `to_columns()` gives them as text
-columns, for example `Normalization_Offset_DNA` and `Normalization_Scale_DNA` for a channel
-`DNA`, and `issues` the fit's own warnings. `apply` returns a new float32 array and never
-modifies the input: normalize each image with the parameters of its own repeat group, and give
-the channel ID of each entry along `channel_axis` for an image with several channels
-(`apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"])`). Every function is listed in the
+`parameters` holds each group's parameters by its name; `to_columns()` gives them as text columns
+(`Normalization_Offset_DNA`, `Normalization_Scale_DNA`), and `issues` the fit's warnings.
+`warnings` holds the settings' warnings, `group_warnings` those of the grouping.
+`apply` returns a new float32 array: normalize each image with the parameters of its own group,
+and give the channel ID of each entry along `channel_axis` for several channels
+(`apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"])`). Every function is in the
 [contract, section 2](advanced/contract.md#2-interface).
 
 No user-facing notebook is available.
 
 ## Change the settings
 
-The settings, their defaults, units and help are declared once, in the package's
-`defaults.toml`. Load them, modify them, then run, with the same functions every MorphoBricks
-brick exposes:
+The settings, their defaults, units and help are declared once, in the package's `defaults.toml`
+([contract, section 8.3](advanced/contract.md#83-run-level)). Every MorphoBricks brick loads,
+changes and saves its settings with the same functions:
 
 ```python
 from morphobricks_normalization import NormalizationSettings
@@ -160,23 +147,18 @@ settings_version = 1
 scope = "fov"
 ```
 
-`NormalizationSettings.to_settings()` gives the mapping of existing settings for
-`save_settings`. `to_dict()` and `from_dict()` were removed in v0.10.0 (deprecated in v0.9.0);
-`load_settings` refuses what `to_dict()` wrote and says what to write instead. Through
-MorphoFeature the same file gives the same parameters, through the same `request_parameters`.
+`NormalizationSettings.to_settings()` gives the mapping of existing settings for `save_settings`.
 
 ## Check that it worked
 
-- `fit` returns one set of parameters per group; `group_name(key)` names it, and
-  `to_columns()` gives the parameter columns other bricks store and read back with
-  `from_columns`.
-- Warnings are returned as `Issue` objects (`severity`, `code`, `message`, `items`, `action`):
-  processing continues and the calling brick reports them. `approximate_parameters` marks
-  parameters from inexact histograms (`normalization_exact = false`);
-  `repeat_missing_conditions` a repeat group without images from every condition;
-  `planes_without_finite_pixels` excluded planes. The intensity checks (`intensity_checks`)
-  are prompts to look, not verdicts.
-- Every warning code is in the [contract, section 9.2](advanced/contract.md#92-warnings).
+- `fit` returns one set of parameters per group. Another brick reads the columns of
+  `to_columns()` back with `Parameters.from_columns`.
+- Warnings are `Issue` objects (`severity`, `code`, `message`, `items`, `action`); processing
+  continues. `repeat_missing_conditions` names a repeat group without images of every condition,
+  often the sign of a wrong pairing. `approximate_parameters` marks parameters from inexact
+  histograms, and `planes_without_finite_pixels` excluded planes. Every code is in the
+  [contract, section 9.2](advanced/contract.md#92-warnings).
+- The intensity checks (`intensity_checks`) are prompts to look, not verdicts.
 
 ## If something does not work
 
@@ -194,5 +176,4 @@ group or value and suggests an action.
 | `ImportError` naming `pyarrow>=18` | pyarrow is missing when a table is read or written. | Install the package as above; it depends on pyarrow. |
 | `NoValidPixelsError` | A group has no finite pixels. | Check the images of that group. |
 
-Every error is in the [contract, section 9.1](advanced/contract.md#91-errors). The rest of the
-documentation is listed in the [advanced index](advanced/README.md).
+Every error is in the [contract, section 9.1](advanced/contract.md#91-errors).

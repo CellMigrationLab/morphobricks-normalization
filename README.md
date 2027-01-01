@@ -14,15 +14,15 @@ biological repeat. A scaled value is not an amount: twice as bright is no longer
 
 ## Do you need this library?
 
-Most people never call it. [CellPatcher](https://github.com/CellMigrationLab/CellPatcher) and
-MorphoEmbed do it for you; morphobricks-preprocessing uses it for its brightness checks. Your source
-images are never modified. The one setting you may change is the **scope**: which images share one
-scaling.
+Most people never call it. [CellPatcher](https://github.com/CellMigrationLab/CellPatcher) does it for
+you, and so does the MorphoBricks program that runs image models; morphobricks-preprocessing uses it
+for its brightness checks. Your source images are never modified. The one setting you may change is
+the **scope**: which images share one scaling.
 
 - CellPatcher: off by default. In its notebook, step 2, card **Normalization**, tick
   **Normalize the patches** and choose **Statistics from**
   ([more](https://github.com/CellMigrationLab/CellPatcher/blob/main/docs/advanced/normalization.md)).
-- MorphoEmbed: on by default, per biological repeat. The setting is `scope` under `normalization`.
+- Image models: on by default, per biological repeat. The setting is `scope` under `normalization`.
 
 | Scope | Scaled together | Brightness difference that stays | Removed or reduced |
 |---|---|---|---|

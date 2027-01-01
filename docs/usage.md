@@ -1,30 +1,18 @@
 # How to use morphobricks-normalization
 
-For people who write Python: fit one rescaling per biological repeat from a preprocessing run,
-apply it to an image, change the settings and check the result. Every rule is in the
-[contract](advanced/contract.md), written for developers.
+For people who write Python. Every rule is in the [contract](advanced/contract.md), for developers.
 
 ## Before you start
 
-Biologists never start this library themselves. Preprocessing uses it to compute histograms and
-checks, and does not normalize your images; the method and the scope are chosen in the program that
-uses the images, such as CellPatcher
-([Normalization](https://github.com/CellMigrationLab/CellPatcher/blob/main/docs/advanced/normalization.md)).
-There is no notebook or command line here, and source images are never modified.
+First read [what scaling is for and when not to use it](../README.md#what-brightness-scaling-is-for).
+There is no notebook or command line here.
 
 You need Python 3.11 to 3.14, Git and an internet connection.
 
 ### Choose the scope: what happens to brightness
 
-The scope says which images share one rescaling. Differences in brightness are kept between images
-that share a rescaling, and removed or reduced between images that do not.
-
-| Scope | One rescaling for | Use it |
-|---|---|---|
-| `biological_repeat` (default) | A repeat group: one biological repeat of each condition, prepared and imaged together | To compare brightness between conditions of the same repeat group |
-| `fov` | One image, with all its Z and time planes | For image models, not to compare brightness between images |
-| `plane` | One Z and time plane | As `fov`; changes over time or depth are removed or reduced too |
-| `patch` | One patch | As `fov`; differences between patches are removed or reduced too |
+Differences in brightness are kept between images that share a scaling, and removed or reduced between
+images that do not: [what each scope keeps](../README.md#do-you-need-this-library).
 
 For `biological_repeat`:
 
@@ -34,6 +22,9 @@ For `biological_repeat`:
 - **The repeats must be paired.** If each condition has its own repeats, every group holds one
   condition, and the difference in brightness between conditions is removed or reduced. Compare the
   values before normalization instead, if all conditions were stained and imaged with the same settings.
+- **Repeats with the same name in two conditions are taken as paired.** Conditions from different
+  preparations (donor, day) need different repeat names, and the unpaired design in
+  [MorphoCoverage](https://github.com/CellMigrationLab/MorphoCoverage).
 
 ### Choose the method
 
@@ -46,8 +37,8 @@ Each channel gets an offset and a scale, and `normalized = (pixel - offset) / sc
 | `zscore` | Mean | Standard deviation | Mean 0, standard deviation 1 |
 | `robust_zscore` | Median | MAD x 1.4826 | Median 0; extreme pixels have little effect |
 
-MAD is the median distance to the median. The result column describes all the pixels of a group
-together. RGB images take `percentile` only, with one offset and one scale for the three colours.
+MAD is the median distance to the median. "Result" is for all the pixels of a group together. RGB
+images take `percentile` only, with one offset and one scale for the three colours.
 
 Offset and scale are in the pixel values of your images; normalized values have no unit. Nothing is
 cut off: values below 0 or above 1 are normal (`apply(..., clip=(0, 1))` limits them).
@@ -63,10 +54,9 @@ In a new Python environment, install morphobricks-preprocessing; it installs thi
 python -m pip install "morphobricks-preprocessing @ git+https://github.com/CellMigrationLab/morphobricks-preprocessing.git@v0.13.0a1"
 ```
 
-To normalize arrays without a preprocessing run (scopes `fov`, `plane` and `patch`), this library
-alone is enough. Write `morphobricks-normalization[histology]` for the
-[stain presets](advanced/contract.md#34-image-to-scalar-presets-stainpy-plan-n67-n68-n69) that need
-scikit-image.
+For arrays without a preprocessing run (scopes `fov`, `plane`, `patch`), this library alone is
+enough; `[histology]` adds the
+[stain presets](advanced/contract.md#34-image-to-scalar-presets-stainpy-plan-n67-n68-n69).
 
 ```bash
 python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.13.0"
@@ -76,13 +66,14 @@ python -m pip install "morphobricks-normalization @ git+https://github.com/CellM
 
 [Organise your data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/organise-your-data.md)
 and [register your dataset](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/usage.md):
-you confirm there which repeats belong together. No images yet? The
-[example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/example-data.md)
-gives 12 small public images and the code that makes the run used below.
+you confirm there which repeats belong together.
 
 ## Your first analysis
 
-Replace the run folder with your own. The pairing of the repeats is read from the run.
+No run yet? In an empty folder, run the Python block of the
+[example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/v0.13.0a1/docs/advanced/example-data.md),
+then the block below from the same folder. With your own run, replace the run folder.
+The pairing of the repeats is read from the run.
 Z-stacks must be projected in preprocessing: a stack kept whole has no histograms to fit.
 
 <!-- usage: first-analysis -->
@@ -124,19 +115,16 @@ with open("normalization_parameters.csv", "w", newline="") as file:
 ```
 
 `normalized` is a new float32 array. The CSV file holds `Normalization_Offset_<channel>` and
-`Normalization_Scale_<channel>` ([all columns](advanced/contract.md#81-columns));
-`Parameters.from_columns(row, settings)` reads a row back.
+`Normalization_Scale_<channel>` ([all columns](output-tables.md)); keep it outside the run folder.
+`Parameters.from_columns(row, settings)` reads a row back. For scaled patches as files, use
+[CellPatcher](https://github.com/CellMigrationLab/CellPatcher).
 
-To work from the table alone, read `plane_histograms.parquet` with `read_plane_histograms` and give
-the pairing yourself: `repeat_groups` maps each `(condition, biological_repeat)` to a group name.
-With `repeat_groups=None` repeats with the same folder name are paired, which is wrong if a `rep1`
-of each condition was prepared on different days.
+From `plane_histograms.parquet` alone (`read_plane_histograms`), give `repeat_groups` yourself: each
+`(condition, biological_repeat)` to a group name. `None` pairs repeats with the same folder name.
 
 ## Change the settings
 
-The settings, their defaults, units and help are declared once, in the package's `defaults.toml`
-([contract, section 8.3](advanced/contract.md#83-run-level)). Every MorphoBricks brick loads,
-changes and saves its settings with the same functions:
+Every setting, its default and its help: [contract, section 8.3](advanced/contract.md#83-run-level).
 
 ```python
 from morphobricks_normalization import NormalizationSettings
@@ -153,14 +141,17 @@ save_settings(settings, "normalization_settings.toml")  # the whole settings, ne
 normalization = NormalizationSettings(**request_parameters(settings))
 ```
 
-A settings file may hold only what it changes (`settings_version` stays); an unknown key is refused,
-naming it. `NormalizationSettings.to_settings()` gives the mapping of existing settings for `save_settings`.
+A settings file may hold only what it changes (`settings_version` stays); an unknown key is refused.
 
 ## Check that it worked
 
 - Read the warnings: each says what happened and what you can do; processing continues.
   `repeat_missing_conditions` means that some repeat groups lack a condition: the pairing is
   incomplete, or the repeats are not paired (see [the scope](#choose-the-scope-what-happens-to-brightness)).
+  The installed v0.13.0 ends this warning with "no action is needed": not so if you compare brightness.
+  Its `biological_repeat_scope` message means the conditions within each repeat, not the repeats with
+  each other; "differences between those conditions are not rescaled away" holds only within one
+  repeat group. Both messages are reworded in the next release.
   [Every warning](advanced/contract.md#92-warnings).
 - Preprocessing runs the intensity checks for you and shows them in `report.html`. They are prompts
   to look at images, not verdicts. Exclude a repeat only for a technical fault you can name, never
@@ -175,11 +166,9 @@ group or value and suggests an action.
 |---|---|---|
 | `MethodNotAllowedError` about the biological-repeat scope | The scope `biological_repeat` needs `plane_histograms.parquet`, which was not given. | Run preprocessing on the experiment, or use the `fov`, `plane` or `patch` scope if you do not compare brightness between images. |
 | `MethodNotAllowedError` with `rgb` | RGB images are normalized with StarDist's percentile method only. | Use the method `percentile`. |
-| `PlaneHistogramsError` (`schema_version_refused`) | The table was written with schema version 1 to 5. | Run preprocessing again: it recomputes the table as `plane_histograms.parquet` (schema 6). |
-| `PlaneHistogramsError` (another `reason`) | The file breaks a rule of the statistics file; the message names the row, column and rule. | Run preprocessing again. |
+| `PlaneHistogramsError` | The table is from an old version or breaks a rule; the message says which. | Run preprocessing again. |
 | `ChannelScopeIncompleteError` (`A_SCOPE_INCOMPLETE`) | Only some planes of a group have a channel to fit. | Fit groups whose planes all have it, choose `channels=[...]` without it, or `partial_channels='planes_with_channel'`. |
 | `ValueError` naming a missing `(condition, biological_repeat)` | A pair is missing from `repeat_groups`. | Update the experiment design in the preprocessing brick. |
-| `ImportError` naming `pyarrow>=18` | pyarrow is missing when a table is read or written. | Install the package as above; it depends on pyarrow. |
 | `NoValidPixelsError` | A group has no finite pixels. | Check the images of that group. |
 
 Every error is in the [contract, section 9.1](advanced/contract.md#91-errors).

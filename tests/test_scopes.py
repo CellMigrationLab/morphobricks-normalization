@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -132,6 +134,40 @@ def test_a_repeat_missing_from_some_conditions_is_used_with_a_warning():
     )
     assert "r2: no images from drug, treated" in issue.message
     assert "experiment design" in issue.action
+
+
+def test_unpaired_repeats_warn_that_the_brightness_difference_is_removed():
+    """One condition per group: each is rescaled on its own, so a 3-fold difference vanishes."""
+    ramp = np.arange(100, 200, dtype=np.uint16).reshape(10, 10)
+    records = [
+        replace(
+            record(condition, repeat),
+            histograms=(compute_plane_histogram(factor * ramp),),
+            channels=("DNA",),
+        )
+        for condition, repeat, factor in (("control", "r1", 1), ("treated", "r2", 3))
+    ]
+    groups, (issue,) = scope_groups(records, REPEAT)
+    control, treated = (fit(rows, REPEAT) for rows in groups.values())
+    np.testing.assert_allclose(
+        control.apply(ramp, channels=["DNA"]), treated.apply(3 * ramp, channels=["DNA"]), atol=1e-6
+    )
+    assert (issue.code, issue.items) == ("repeat_missing_conditions", ("r1", "r2"))
+    assert "removes or reduces the difference in brightness between conditions" in issue.message
+    assert "if you compare brightness" in issue.message
+    assert "values before normalization" in issue.action
+    assert "no action is needed" not in issue.action
+
+
+def test_a_partly_missing_condition_warns_where_brightness_can_be_compared():
+    """Some group holds both conditions: the difference is kept there, and only there."""
+    records = [record("control", "r1"), record("treated", "r1"), record("control", "r2")]
+    _, (issue,) = scope_groups(records, REPEAT)
+    assert (issue.code, issue.items) == ("repeat_missing_conditions", ("r2",))
+    assert "kept between the conditions of one group, and removed or reduced" in issue.message
+    assert "one condition only" not in issue.message
+    assert "only between conditions of the same repeat group" in issue.action
+    assert "no action is needed" not in issue.action
 
 
 def test_single_repeats_group_together_or_with_the_repeat_they_are_paired_with():

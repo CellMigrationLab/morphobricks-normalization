@@ -1,121 +1,136 @@
 # How to use morphobricks-normalization
 
-This guide installs the library, fits the normalization parameters of every biological repeat
-from a preprocessing run's statistics file, applies them to an image, and shows how to change the
-settings and check the result. Every rule and function is in the [contract](advanced/contract.md).
+For people who write Python: fit one rescaling per biological repeat from a preprocessing run,
+apply it to an image, change the settings and check the result. Every rule is in the
+[contract](advanced/contract.md), written for developers.
 
 ## Before you start
 
-The library is a Python API, without notebooks, command line or folder walking. It takes pixel
-arrays, statistics and settings, and returns statistics, parameters, warnings and new arrays;
-source images are never modified. morphobricks-preprocessing and CellPatcher call it for you: use
-it directly to fit or apply parameters in your own code.
+Biologists never start this library themselves. Preprocessing uses it to compute histograms and
+checks, and does not normalize your images; the method and the scope are chosen in the program that
+uses the images, such as CellPatcher
+([Normalization](https://github.com/CellMigrationLab/CellPatcher/blob/main/docs/advanced/normalization.md)).
+There is no notebook or command line here, and source images are never modified.
 
-You need Python 3.11 to 3.14, Git and an internet connection. The scope `biological_repeat` also
-needs the `plane_histograms.parquet` of a preprocessing run; the scopes `fov`, `plane` and `patch`
-work from pixel arrays.
+You need Python 3.11 to 3.14, Git and an internet connection.
 
-**What you decide.** The method, the scope and the pooling. The default scope,
-`biological_repeat`, applies one rescaling per biological repeat, shared by its conditions, to
-reduce intensity differences between repeats; differences between those conditions are not
-rescaled away. Choose it only when the biological repeats were prepared and acquired under the
-same circumstances, as confirmed in the preprocessing brick.
+### Choose the scope: what happens to brightness
+
+The scope says which images share one rescaling. Differences in brightness are kept between images
+that share a rescaling, and removed or reduced between images that do not.
+
+| Scope | One rescaling for | Use it |
+|---|---|---|
+| `biological_repeat` (default) | A repeat group: one biological repeat of each condition, prepared and imaged together | To compare brightness between conditions of the same repeat group |
+| `fov` | One image, with all its Z and time planes | For image models, not to compare brightness between images |
+| `plane` | One Z and time plane | As `fov`; changes over time or depth are removed or reduced too |
+| `patch` | One patch | As `fov`; differences between patches are removed or reduced too |
+
+For `biological_repeat`:
+
+- **Within each repeat, all conditions must be prepared and imaged the same way** (staining,
+  exposure, laser power). Repeats may differ from each other: reducing that difference, technical or
+  biological, is the purpose.
+- **The repeats must be paired.** If each condition has its own repeats, every group holds one
+  condition, and the difference in brightness between conditions is removed or reduced. Compare the
+  values before normalization instead, if all conditions were stained and imaged with the same settings.
+
+### Choose the method
+
+Each channel gets an offset and a scale, and `normalized = (pixel - offset) / scale`.
+
+| Method | Offset | Scale | Result |
+|---|---|---|---|
+| `percentile` (default) | 1st percentile | 99.8th percentile - 1st percentile | Mostly 0 to 1; a few very bright or dark pixels have little effect |
+| `minmax` | Minimum | Maximum - minimum | 0 to 1; one extreme pixel changes everything |
+| `zscore` | Mean | Standard deviation | Mean 0, standard deviation 1 |
+| `robust_zscore` | Median | MAD x 1.4826 | Median 0; extreme pixels have little effect |
+
+MAD is the median distance to the median. The result column describes all the pixels of a group
+together. RGB images take `percentile` only, with one offset and one scale for the three colours.
+
+Offset and scale are in the pixel values of your images; normalized values have no unit. Nothing is
+cut off: values below 0 or above 1 are normal (`apply(..., clip=(0, 1))` limits them).
+
+`pooling` matters for `biological_repeat` only: with `pixels` (default) each pixel counts once, so a
+condition with more images weighs more; with `conditions` each condition weighs the same.
 
 ## Installation
 
-Install into a new Python virtual environment (the package is on GitHub, not on a package index):
+In a new Python environment, install morphobricks-preprocessing; it installs this library too:
+
+```bash
+python -m pip install "morphobricks-preprocessing @ git+https://github.com/CellMigrationLab/morphobricks-preprocessing.git@v0.13.0a1"
+```
+
+To normalize arrays without a preprocessing run (scopes `fov`, `plane` and `patch`), this library
+alone is enough. Write `morphobricks-normalization[histology]` for the
+[stain presets](advanced/contract.md#34-image-to-scalar-presets-stainpy-plan-n67-n68-n69) that need
+scikit-image.
 
 ```bash
 python -m pip install "morphobricks-normalization @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.13.0"
 ```
 
-The stain presets that need scikit-image ([contract, section 3.4](advanced/contract.md#34-image-to-scalar-presets-stainpy-plan-n67-n68-n69)) come with the extra `histology`:
-
-```bash
-python -m pip install "morphobricks-normalization[histology] @ git+https://github.com/CellMigrationLab/morphobricks-normalization.git@v0.13.0"
-```
-
 ## Prepare your inputs
 
-Run morphobricks-preprocessing on your experiment
-([Organise your data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/organise-your-data.md),
-[Register your dataset](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/usage.md));
-its output folder holds `plane_histograms.parquet`. No images yet?
-[Example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/example-data.md)
-gives 12 small public images and the code that makes a run of them. A table of an older schema
-version is refused, not converted: run preprocessing again.
-
-**Which biological repeats belong together.** The scope `biological_repeat` fits one set of
-parameters per repeat group: the biological repeats of the different conditions that were prepared
-and imaged together. `repeat_groups` maps each `(condition, biological_repeat)` folder pair to its
-group ([contract, section 4.2](advanced/contract.md#42-repeat-groups)). Take the pairing you
-confirmed in preprocessing from the run (here the one of the example data).
-`RunInputs` belongs to morphobricks-preprocessing, which this package does not install. Install it first:
-
-```bash
-python -m pip install "morphobricks-preprocessing @ git+https://github.com/CellMigrationLab/morphobricks-preprocessing.git@v0.12.0"
-```
-
-```python
-from morphobricks_preprocessing import RunInputs
-
-run = "example/my_experiment_MorphoBricks_Preprocessing"
-repeat_groups = RunInputs.open(run).repeat_groups().groups
-statistics_file = f"{run}/plane_histograms.parquet"
-```
-
-With `repeat_groups=None` the repeats are paired by folder name. Use it only when matching folder
-names are the same biological repeat: otherwise it splits repeats that belong together (`ctrl/rep1`
-and `treated/experiment_23` below) and joins repeats that do not (a `rep1` of each condition
-prepared on different days), and the parameters are fitted on the wrong pixels.
+[Organise your data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/organise-your-data.md)
+and [register your dataset](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/usage.md):
+you confirm there which repeats belong together. No images yet? The
+[example data](https://github.com/CellMigrationLab/morphobricks-preprocessing/blob/main/docs/advanced/example-data.md)
+gives 12 small public images and the code that makes the run used below.
 
 ## Your first analysis
 
-Fit the parameters of each repeat group with the percentile method. Here the pairing and the file
-name are written out, so the example does not need preprocessing installed. For your own run, use
-the lines above, and replace the group `A` and the channel `DNA` with your own (`repeat_01` and
-`DNA` in the example data).
+Replace the run folder with your own. The pairing of the repeats is read from the run.
+Z-stacks must be projected in preprocessing: a stack kept whole has no histograms to fit.
 
 <!-- usage: first-analysis -->
 ```python
-import numpy as np
+import csv
 
-from morphobricks_normalization import NormalizationSettings, check_settings, fit, scope_groups
-from morphobricks_normalization import group_name, read_plane_histograms
+from morphobricks_normalization import NormalizationSettings, check_settings, fit
+from morphobricks_normalization import group_name, scope_groups
+from morphobricks_preprocessing import RunInputs
 
-# The pairing confirmed in the preprocessing brick: (condition, biological_repeat) -> group.
-repeat_groups = {
-    ("ctrl", "rep1"): "A",
-    ("treated", "experiment_23"): "A",
-    ("ctrl", "rep2"): "B",
-    ("treated", "experiment_24"): "B",
-}
-statistics_file = "plane_histograms.parquet"
-settings = NormalizationSettings(pooling="pixels")  # scope biological_repeat, the default
+run = RunInputs.open("example/my_experiment_MorphoBricks_Preprocessing")
+repeat_groups = run.repeat_groups().groups  # (condition, biological repeat) -> repeat group
+
+# Fit: one offset and one scale per channel and repeat group.
+settings = NormalizationSettings(scope="biological_repeat", method="percentile")
+# RGB images: add image_type="rgb" above, or each colour is rescaled on its own and the colours change.
 warnings = check_settings(settings, statistics_file=True)
-records = read_plane_histograms(statistics_file)
-groups, group_warnings = scope_groups(records, settings, repeat_groups=repeat_groups)
-parameters = {}
-for key, rows in groups.items():
-    parameters[group_name(key)] = fit(rows, settings, group=group_name(key))
-for name, fitted in parameters.items():
-    print(name, fitted.to_columns(), [issue.code for issue in fitted.issues])
+groups, group_warnings = scope_groups(run.histograms(), settings, repeat_groups=repeat_groups)
+parameters = {
+    group_name(key): fit(records, settings, group=group_name(key))
+    for key, records in groups.items()
+}
+for issue in warnings + group_warnings + [i for p in parameters.values() for i in p.issues]:
+    print(issue.message, issue.action, sep="\n", end="\n\n")
 
-# Normalize an image of group A with group A's parameters: one 2D plane of the channel DNA,
-# as your image reader returns it (here a stand-in array).
-pixels = np.full((64, 64), 1500, dtype=np.uint16)
-normalized = parameters["A"].apply(pixels, channels=["DNA"])
+# Apply: an image takes the parameters of its own repeat group.
+image = run.fovs()[0]
+group = repeat_groups[image.key[:2]]  # its condition and biological repeat
+pixels = run.read_plane(image)  # channels, Y, X; for a time series also give t=
+normalized = parameters[group].apply(pixels, channel_axis=0, channels=image.channel_ids)
+
+# Save the offsets and scales, one row per repeat group.
+rows = [fitted.to_columns() for fitted in parameters.values()]
+columns = list(dict.fromkeys(name for row in rows for name in row))  # the channels of every group
+with open("normalization_parameters.csv", "w", newline="") as file:
+    writer = csv.DictWriter(file, fieldnames=columns)
+    writer.writeheader()
+    writer.writerows(rows)
 ```
 
-`parameters` holds each group's parameters by its name; `to_columns()` gives them as text columns
-(`Normalization_Offset_DNA`, `Normalization_Scale_DNA`), and `issues` the fit's warnings.
-`warnings` holds the settings' warnings, `group_warnings` those of the grouping.
-`apply` returns a new float32 array: normalize each image with the parameters of its own group,
-and give the channel ID of each entry along `channel_axis` for several channels
-(`apply(pixels, channel_axis=0, channels=["DNA", "ACTIN"])`). Every function is in the
-[contract, section 2](advanced/contract.md#2-interface).
+`normalized` is a new float32 array. The CSV file holds `Normalization_Offset_<channel>` and
+`Normalization_Scale_<channel>` ([all columns](advanced/contract.md#81-columns));
+`Parameters.from_columns(row, settings)` reads a row back.
 
-No user-facing notebook is available.
+To work from the table alone, read `plane_histograms.parquet` with `read_plane_histograms` and give
+the pairing yourself: `repeat_groups` maps each `(condition, biological_repeat)` to a group name.
+With `repeat_groups=None` repeats with the same folder name are paired, which is wrong if a `rep1`
+of each condition was prepared on different days.
 
 ## Change the settings
 
@@ -135,30 +150,21 @@ from morphobricks_normalization.settings import (
 settings = load_settings()  # the defaults; or a .toml/.json file
 settings = update_settings(settings, {"common": {"method": "zscore", "scope": "fov"}})
 save_settings(settings, "normalization_settings.toml")  # the whole settings, next to results
-run = NormalizationSettings(**request_parameters(settings))
+normalization = NormalizationSettings(**request_parameters(settings))
 ```
 
-A settings file may keep only what it changes; an unknown key is refused, naming it:
-
-```toml
-settings_version = 1
-
-[common]
-scope = "fov"
-```
-
-`NormalizationSettings.to_settings()` gives the mapping of existing settings for `save_settings`.
+A settings file may hold only what it changes (`settings_version` stays); an unknown key is refused,
+naming it. `NormalizationSettings.to_settings()` gives the mapping of existing settings for `save_settings`.
 
 ## Check that it worked
 
-- `fit` returns one set of parameters per group. Another brick reads the columns of
-  `to_columns()` back with `Parameters.from_columns`.
-- Warnings are `Issue` objects (`severity`, `code`, `message`, `items`, `action`); processing
-  continues. `repeat_missing_conditions` names a repeat group without images of every condition,
-  often the sign of a wrong pairing. `approximate_parameters` marks parameters from inexact
-  histograms, and `planes_without_finite_pixels` excluded planes. Every code is in the
-  [contract, section 9.2](advanced/contract.md#92-warnings).
-- The intensity checks (`intensity_checks`) are prompts to look, not verdicts.
+- Read the warnings: each says what happened and what you can do; processing continues.
+  `repeat_missing_conditions` means that some repeat groups lack a condition: the pairing is
+  incomplete, or the repeats are not paired (see [the scope](#choose-the-scope-what-happens-to-brightness)).
+  [Every warning](advanced/contract.md#92-warnings).
+- Preprocessing runs the intensity checks for you and shows them in `report.html`. They are prompts
+  to look at images, not verdicts. Exclude a repeat only for a technical fault you can name, never
+  because it is brighter or dimmer, and report it.
 
 ## If something does not work
 
@@ -167,7 +173,7 @@ group or value and suggests an action.
 
 | Symptom | Reason | Action |
 |---|---|---|
-| `MethodNotAllowedError` about the biological-repeat scope | The scope `biological_repeat` needs `plane_histograms.parquet`, which was not given. | Run preprocessing on the experiment, or use the `fov`, `plane` or `patch` scope. |
+| `MethodNotAllowedError` about the biological-repeat scope | The scope `biological_repeat` needs `plane_histograms.parquet`, which was not given. | Run preprocessing on the experiment, or use the `fov`, `plane` or `patch` scope if you do not compare brightness between images. |
 | `MethodNotAllowedError` with `rgb` | RGB images are normalized with StarDist's percentile method only. | Use the method `percentile`. |
 | `PlaneHistogramsError` (`schema_version_refused`) | The table was written with schema version 1 to 5. | Run preprocessing again: it recomputes the table as `plane_histograms.parquet` (schema 6). |
 | `PlaneHistogramsError` (another `reason`) | The file breaks a rule of the statistics file; the message names the row, column and rule. | Run preprocessing again. |

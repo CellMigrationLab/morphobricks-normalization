@@ -153,7 +153,7 @@ def test_unpaired_repeats_warn_that_the_brightness_difference_is_removed():
         control.apply(ramp, channels=["DNA"]), treated.apply(3 * ramp, channels=["DNA"]), atol=1e-6
     )
     assert (issue.code, issue.items) == ("repeat_missing_conditions", ("r1", "r2"))
-    assert "removes the overall difference in brightness between conditions" in issue.message
+    assert "removes or reduces the difference in brightness between conditions" in issue.message
     assert "if you compare brightness" in issue.message
     assert "values before normalization" in issue.action
     assert "no action is needed" not in issue.action
@@ -164,7 +164,7 @@ def test_a_partly_missing_condition_warns_where_brightness_can_be_compared():
     records = [record("control", "r1"), record("treated", "r1"), record("control", "r2")]
     _, (issue,) = scope_groups(records, REPEAT)
     assert (issue.code, issue.items) == ("repeat_missing_conditions", ("r2",))
-    assert "kept between the conditions of one group, and removed between groups" in issue.message
+    assert "kept between the conditions of one group, and removed or reduced" in issue.message
     assert "one condition only" not in issue.message
     assert "only between conditions of the same repeat group" in issue.action
     assert "no action is needed" not in issue.action

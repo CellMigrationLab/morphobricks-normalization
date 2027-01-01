@@ -16,9 +16,9 @@ program that uses the images, such as CellPatcher
 
 - **To compare brightness:** one rescaling per biological repeat reduces differences between
   repeats and keeps those between the conditions of the same repeat. It needs paired repeats: if
-  each condition has its own repeats, the difference between conditions is removed.
+  each condition has its own repeats, the difference between conditions is removed or reduced.
 - **To prepare images for an image model:** one rescaling per field of view, plane or patch removes
-  the brightness differences between images. Do not compare brightness afterwards.
+  or reduces the brightness differences between images. Do not compare brightness afterwards.
 
 ![Input, a whole JUMP field of view or CellPatcher patches; the four recipes (minmax, percentile, zscore, robust_zscore) as histograms of the same field; the four scopes (biological repeat, FOV, plane, patch) as groups of images that share one fit; and the output, offset and scale per repeat and the normalized field](docs/images/normalization_jump_repeats.png)
 

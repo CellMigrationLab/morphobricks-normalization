@@ -194,7 +194,7 @@ def _incomplete_repeat_groups(groups: dict[tuple, list[PlaneRecord]]) -> list[Is
     The groups are the ones that are fitted, so with ``per_time_point`` each time point of
     a repeat group is checked on its own and named ``<label>::t=<t>`` (#41). The text says what
     happens to brightness: with one condition in every group (unpaired repeats), the difference
-    between conditions is removed. Some callers show the message without the action.
+    between conditions is removed or reduced. Some callers show the message without the action.
     """
     conditions = {record.condition for members in groups.values() for record in members}
     missing = {
@@ -210,7 +210,7 @@ def _incomplete_repeat_groups(groups: dict[tuple, list[PlaneRecord]]) -> list[Is
     if all(len({record.condition for record in members}) == 1 for members in groups.values()):
         effect = (
             ": each holds one condition only. Each condition is therefore rescaled on its own, "
-            "which removes the overall difference in brightness between conditions."
+            "which removes or reduces the difference in brightness between conditions."
         )
         action = (
             "If these conditions were prepared and imaged together, pair their biological repeats "
@@ -222,8 +222,8 @@ def _incomplete_repeat_groups(groups: dict[tuple, list[PlaneRecord]]) -> list[Is
         effect = (
             "; each is normalized with the conditions it has. Each repeat group is rescaled on its "
             "own: a difference in brightness is kept between the conditions of one group, and "
-            "removed between groups. A group that misses a condition is not on the same scale as "
-            "a group that has it."
+            "removed or reduced between groups. A group that misses a condition is not on the "
+            "same scale as a group that has it."
         )
         action = (
             "If a missing condition was prepared and imaged together with the group, under another "

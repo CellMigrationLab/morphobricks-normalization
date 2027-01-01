@@ -23,8 +23,8 @@ that share a rescaling, and removed or reduced between images that do not.
 |---|---|---|
 | `biological_repeat` (default) | A repeat group: one biological repeat of each condition, prepared and imaged together | To compare brightness between conditions of the same repeat group |
 | `fov` | One image, with all its Z and time planes | For image models, not to compare brightness between images |
-| `plane` | One Z and time plane | As `fov`; changes over time or depth are removed too |
-| `patch` | One patch | As `fov`; differences between patches are removed too |
+| `plane` | One Z and time plane | As `fov`; changes over time or depth are removed or reduced too |
+| `patch` | One patch | As `fov`; differences between patches are removed or reduced too |
 
 For `biological_repeat`:
 
@@ -32,8 +32,8 @@ For `biological_repeat`:
   exposure, laser power). Repeats may differ from each other: reducing that difference, technical or
   biological, is the purpose.
 - **The repeats must be paired.** If each condition has its own repeats, every group holds one
-  condition, and the difference in brightness between conditions is removed. Compare the values before
-  normalization instead, if all conditions were stained and imaged with the same settings.
+  condition, and the difference in brightness between conditions is removed or reduced. Compare the
+  values before normalization instead, if all conditions were stained and imaged with the same settings.
 
 ### Choose the method
 
@@ -83,6 +83,7 @@ gives 12 small public images and the code that makes the run used below.
 ## Your first analysis
 
 Replace the run folder with your own. The pairing of the repeats is read from the run.
+Z-stacks must be projected in preprocessing: a stack kept whole has no histograms to fit.
 
 <!-- usage: first-analysis -->
 ```python
@@ -97,6 +98,7 @@ repeat_groups = run.repeat_groups().groups  # (condition, biological repeat) -> 
 
 # Fit: one offset and one scale per channel and repeat group.
 settings = NormalizationSettings(scope="biological_repeat", method="percentile")
+# RGB images: add image_type="rgb" above, or each colour is rescaled on its own and the colours change.
 warnings = check_settings(settings, statistics_file=True)
 groups, group_warnings = scope_groups(run.histograms(), settings, repeat_groups=repeat_groups)
 parameters = {
@@ -114,8 +116,9 @@ normalized = parameters[group].apply(pixels, channel_axis=0, channels=image.chan
 
 # Save the offsets and scales, one row per repeat group.
 rows = [fitted.to_columns() for fitted in parameters.values()]
+columns = list(dict.fromkeys(name for row in rows for name in row))  # the channels of every group
 with open("normalization_parameters.csv", "w", newline="") as file:
-    writer = csv.DictWriter(file, fieldnames=list(rows[0]))
+    writer = csv.DictWriter(file, fieldnames=columns)
     writer.writeheader()
     writer.writerows(rows)
 ```
@@ -125,8 +128,9 @@ with open("normalization_parameters.csv", "w", newline="") as file:
 `Parameters.from_columns(row, settings)` reads a row back.
 
 To work from the table alone, read `plane_histograms.parquet` with `read_plane_histograms` and give
-the pairing yourself: `repeat_groups` maps each `(condition, biological_repeat)` to a group name. With `repeat_groups=None` repeats with the same
-folder name are paired, which is wrong if a `rep1` of each condition was prepared on different days.
+the pairing yourself: `repeat_groups` maps each `(condition, biological_repeat)` to a group name.
+With `repeat_groups=None` repeats with the same folder name are paired, which is wrong if a `rep1`
+of each condition was prepared on different days.
 
 ## Change the settings
 

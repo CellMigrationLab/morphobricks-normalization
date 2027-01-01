@@ -24,9 +24,9 @@ SHIFT_ACTION = (
     "exposure, laser power, microscope settings). If the same repeat differs in every condition, "
     "the day or the staining is more likely than the treatment. The biological-repeat scope "
     "applies one rescaling per biological repeat, shared by its conditions, which reduces "
-    "intensity differences between repeats but does not guarantee they vanish; if the repeat "
-    "cannot be compared with the others, exclude it. If the difference is expected, no action "
-    "is needed."
+    "intensity differences between repeats but does not guarantee they vanish. Exclude a "
+    "repeat only for a technical fault you can name, and report it. If the difference is "
+    "expected, no action is needed."
 )
 ZEROSPREAD_ACTION = (
     "No action is needed if the values are expected to be identical (a blank or clamped "

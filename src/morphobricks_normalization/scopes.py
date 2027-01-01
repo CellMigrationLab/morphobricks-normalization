@@ -192,7 +192,9 @@ def _incomplete_repeat_groups(groups: dict[tuple, list[PlaneRecord]]) -> list[Is
     """Warn about every fitted group without rows from some condition of the statistics.
 
     The groups are the ones that are fitted, so with ``per_time_point`` each time point of
-    a repeat group is checked on its own and named ``<label>::t=<t>`` (#41).
+    a repeat group is checked on its own and named ``<label>::t=<t>`` (#41). The text says what
+    happens to brightness: with one condition in every group (unpaired repeats), the difference
+    between conditions is removed. Some callers show the message without the action.
     """
     conditions = {record.condition for members in groups.values() for record in members}
     missing = {
@@ -205,15 +207,37 @@ def _incomplete_repeat_groups(groups: dict[tuple, list[PlaneRecord]]) -> list[Is
     lines = "\n".join(
         f"  - {label}: no images from {', '.join(absent)}" for label, absent in missing.items()
     )
+    if all(len({record.condition for record in members}) == 1 for members in groups.values()):
+        effect = (
+            ": each holds one condition only. Each condition is therefore rescaled on its own, "
+            "which removes the overall difference in brightness between conditions."
+        )
+        action = (
+            "If these conditions were prepared and imaged together, pair their biological repeats "
+            "in the preprocessing brick's experiment design. If they were prepared separately, "
+            "compare brightness on the values before normalization, and only if all conditions "
+            "were stained and imaged with the same settings."
+        )
+    else:
+        effect = (
+            "; each is normalized with the conditions it has. Each repeat group is rescaled on its "
+            "own: a difference in brightness is kept between the conditions of one group, and "
+            "removed between groups. A group that misses a condition is not on the same scale as "
+            "a group that has it."
+        )
+        action = (
+            "If a missing condition was prepared and imaged together with the group, under another "
+            "folder name, pair the repeats in the preprocessing brick's experiment design. "
+            "Otherwise, compare brightness only between conditions of the same repeat group."
+        )
     return [
         Issue(
             WARNING,
             REPEAT_MISSING_CONDITIONS,
-            f"{len(missing)} repeat group(s) do not have images from every condition; each is "
-            f"normalized with the conditions it has:\n{lines}",
+            f"{len(missing)} repeat group(s) do not have images from every condition{effect} This "
+            "matters if you compare brightness between conditions, yourself or with an image "
+            f"model; size and shape do not change:\n{lines}",
             items=tuple(missing),
-            action="If a biological repeat was acquired on different days for different "
-            "conditions, pair the repeats in the preprocessing brick's experiment design; "
-            "otherwise no action is needed.",
+            action=f"{action} If you do not compare brightness, you can continue.",
         )
     ]

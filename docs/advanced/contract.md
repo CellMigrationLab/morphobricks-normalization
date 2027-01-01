@@ -925,7 +925,9 @@ At the `plane` scope `per_time_point` is reset to `false`: a plane is one time p
 - **Incomplete groups:** a repeat group without rows from every condition of the statistics
   gives the warning `repeat_missing_conditions` (§9.2) and is still used. With
   `per_time_point=true` each time point's group is checked on its own and named in the
-  warning as `<label>::t=<t>` (#41).
+  warning as `<label>::t=<t>` (#41). Brightness differences between conditions are kept only
+  within a group: when every group holds one condition (unpaired repeats) they are removed, and
+  the warning says so.
 
 ### 4.3 Pooling weights
 

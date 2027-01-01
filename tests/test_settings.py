@@ -192,6 +192,7 @@ def test_biological_repeat_scope_needs_the_statistics_file():
         "differences between repeats but does not guarantee they vanish, and differences between "
         "those conditions are not rescaled away."
     )
+    assert "within each biological repeat, all conditions were prepared" in issues[0].action
 
 
 def test_the_repeat_shift_action_says_the_scope_reduces_differences():
@@ -203,6 +204,7 @@ def test_the_repeat_shift_action_says_the_scope_reduces_differences():
         "applies one rescaling per biological repeat, shared by its conditions, which reduces "
         "intensity differences between repeats but does not guarantee they vanish"
     ) in SHIFT_ACTION
+    assert "Exclude a repeat only for a technical fault you can name" in SHIFT_ACTION
 
 
 @pytest.mark.parametrize("scope", ["fov", "plane", "patch"])

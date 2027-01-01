@@ -232,8 +232,8 @@ def check_settings(settings: NormalizationSettings, *, statistics_file: bool) ->
                 "together: one rescaling per biological repeat, shared by its conditions, "
                 "reduces the intensity differences between repeats but does not guarantee they "
                 "vanish, and differences between those conditions are not rescaled away.",
-                action="Use this scope only when the biological repeats were prepared and "
-                "acquired under the same circumstances, as confirmed in the preprocessing brick.",
+                action="Use this scope only when, within each biological repeat, all conditions "
+                "were prepared and imaged the same way, as confirmed in the preprocessing brick.",
             )
         )
     return issues

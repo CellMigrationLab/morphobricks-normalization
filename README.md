@@ -8,10 +8,17 @@ It fits and applies min-max, percentile, z-score and robust z-score normalizatio
 images, and StarDist's percentile normalization to RGB images. morphobricks-preprocessing and
 [CellPatcher](https://github.com/CellMigrationLab/CellPatcher) call it; source images are never modified.
 
+Biologists never start this library themselves: they choose the method and the scope in the
+program that uses the images, such as CellPatcher
+([Normalization](https://github.com/CellMigrationLab/CellPatcher/blob/main/docs/advanced/normalization.md)).
+
 ## What can you use it for?
 
-Use it to make intensities comparable before a measurement: one rescaling per biological repeat
-(shared by its conditions, so their differences stay), per field of view, per plane or per patch.
+- **To compare brightness:** one rescaling per biological repeat reduces differences between
+  repeats and keeps those between the conditions of the same repeat. It needs paired repeats: if
+  each condition has its own repeats, the difference between conditions is removed.
+- **To prepare images for an image model:** one rescaling per field of view, plane or patch removes
+  the brightness differences between images. Do not compare brightness afterwards.
 
 ![Input, a whole JUMP field of view or CellPatcher patches; the four recipes (minmax, percentile, zscore, robust_zscore) as histograms of the same field; the four scopes (biological repeat, FOV, plane, patch) as groups of images that share one fit; and the output, offset and scale per repeat and the normalized field](docs/images/normalization_jump_repeats.png)
 
@@ -23,7 +30,8 @@ Pixel arrays, or the `plane_histograms.parquet` of [morphobricks-preprocessing](
 
 ## What you get
 
-An offset and a scale per channel and group, normalized arrays, and warnings.
+An offset and a scale per channel and group, both in the pixel values of your images; normalized
+arrays, `(pixel - offset) / scale`, without unit; and warnings.
 
 ## Get started
 
@@ -45,8 +53,8 @@ normalized = parameters.apply(pixels, channels=["DNA"])
 ## Limitations
 
 Pre-alpha: interfaces and file formats may change. Image correction (flat-field, background,
-illumination) is out of scope. Use the biological-repeat scope only for repeats prepared and
-acquired under the same circumstances.
+illumination) is out of scope. Use the biological-repeat scope only when, within each repeat, all
+conditions were prepared and imaged the same way.
 
 ## Documentation
 

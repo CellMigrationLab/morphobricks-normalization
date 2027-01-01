@@ -5,8 +5,9 @@ Brightness scaling (normalization) and intensity checks of MorphoBricks, as one 
 ## What brightness scaling is for
 
 Images differ in overall brightness for technical reasons: staining, exposure, laser power, the day.
-Scaling computes `(pixel - offset) / scale` for each channel, so that an image model or a later step
-gets images in a similar range.
+Scaling computes `(pixel - offset) / scale` for each channel (by default the offset is the 1st
+percentile of the pixels and the scale the distance from it to the 99.8th), so that an image model or
+a later step gets images in a similar range.
 
 **Do not use it when brightness is your result** (how much protein, how much stain). Measure the raw
 pixel values then, and compare only images taken with the same settings and staining, best within a
@@ -16,13 +17,14 @@ biological repeat. A scaled value is not an amount: twice as bright is no longer
 
 Most people never call it. [CellPatcher](https://github.com/CellMigrationLab/CellPatcher) does it for
 you, and so does the MorphoBricks program that runs image models; morphobricks-preprocessing uses it
-for its brightness checks. Your source images are never modified. The one setting you may change is
-the **scope**: which images share one scaling.
+for its brightness checks. Your source images are never modified. The setting that matters most is the
+**scope**: which images share one scaling.
 
 - CellPatcher: off by default. In its notebook, step 2, card **Normalization**, tick
   **Normalize the patches** and choose **Statistics from**
   ([more](https://github.com/CellMigrationLab/CellPatcher/blob/main/docs/advanced/normalization.md)).
-- Image models: on by default, per biological repeat. The setting is `scope` under `normalization`.
+- Image models: on by default, per biological repeat (RGB images are only divided by 255). The setting
+  is `scope` under `normalization`.
 
 | Scope | Scaled together | Brightness difference that stays | Removed or reduced |
 |---|---|---|---|
@@ -30,6 +32,9 @@ the **scope**: which images share one scaling.
 | `fov` | One image (field of view): all its Z and time planes | Between its planes | Between images, so also between conditions and repeats |
 | `plane` | One Z and time plane | Within the plane | As `fov`, and over depth and time |
 | `patch` | One patch | Within the patch | As `fov`, and between the patches of one image |
+
+With `per_time_point` (off by default; in CellPatcher, **Normalize each time point separately**), each
+time point is scaled on its own, so differences over time are removed or reduced too.
 
 `biological_repeat` keeps the difference between conditions only if each group holds all of them,
 stained and imaged the same way. It needs paired repeats: if each condition has its own repeats, the

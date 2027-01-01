@@ -149,8 +149,9 @@ A settings file may hold only what it changes (`settings_version` stays); an unk
   `repeat_missing_conditions` means that some repeat groups lack a condition: the pairing is
   incomplete, or the repeats are not paired (see [the scope](#choose-the-scope-what-happens-to-brightness)).
   The installed v0.13.0 ends this warning with "no action is needed": not so if you compare brightness.
-  Its `biological_repeat_scope` advice means the conditions within each repeat, not the repeats with
-  each other. Both messages are reworded in the next release.
+  Its `biological_repeat_scope` message means the conditions within each repeat, not the repeats with
+  each other; "differences between those conditions are not rescaled away" holds only within one
+  repeat group. Both messages are reworded in the next release.
   [Every warning](advanced/contract.md#92-warnings).
 - Preprocessing runs the intensity checks for you and shows them in `report.html`. They are prompts
   to look at images, not verdicts. Exclude a repeat only for a technical fault you can name, never
